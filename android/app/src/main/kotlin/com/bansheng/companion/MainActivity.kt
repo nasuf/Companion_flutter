@@ -59,6 +59,7 @@ class MainActivity : FlutterActivity() {
         foregroundLocation = ForegroundLocationBridge(this,
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "companion/foreground_location"))
         PushBridge.configure(this, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "companion/push_notifications"))
+        AlipayBridge.configure(this, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "companion/alipay"))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

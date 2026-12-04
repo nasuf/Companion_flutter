@@ -47,15 +47,38 @@ mixin _CompanionApiStore on _CompanionApiCore {
     }
   }
 
-  /// 安卓商城开关：能否走服务号 H5 付款、是否展示连续包月档位。
-  /// 只在安卓调用；读不到时两项都按关闭处理（见 AndroidStoreSettings.closed）。
+  /// 安卓商城开关：服务号 H5 付款、支付宝付款、是否展示连续包月档位。
+  /// 只在安卓调用；读不到时全部按关闭处理（见 AndroidStoreSettings.closed）。
   Future<AndroidStoreSettings> getAndroidStoreSettings() async {
     final json = await _request('GET', '/store/android-settings');
     if (json is! Map) return AndroidStoreSettings.closed;
     return AndroidStoreSettings(
       wechatPayEnabled: json['wechat_pay_purchases_enabled'] == true,
       autoRenewPlanEnabled: json['android_auto_renew_enabled'] == true,
+      alipayEnabled: json['alipay_purchases_enabled'] == true,
     );
+  }
+
+  /// 支付宝下单。价格由服务端按 [productId] 决定，客户端只负责拉起收银台。
+  Future<AlipayOrder> createAlipayOrder(String productId) async {
+    final json =
+        await _request(
+              'POST',
+              '/pay/alipay/orders',
+              body: {'product_id': productId},
+            )
+            as Map<String, dynamic>;
+    return AlipayOrder.fromJson(json);
+  }
+
+  Future<AlipayOrderStatus> getAlipayOrderStatus(String outTradeNo) async {
+    final json =
+        await _request(
+              'GET',
+              '/pay/alipay/orders/${Uri.encodeComponent(outTradeNo)}',
+            )
+            as Map<String, dynamic>;
+    return AlipayOrderStatus.fromJson(json);
   }
 
   Future<WalletBalance> getWallet({String? agentId}) async {

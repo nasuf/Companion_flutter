@@ -126,6 +126,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     implementation("cn.jiguang.sdk:jpush:6.2.1")
+    // 支付宝 APP 支付官方 SDK（只用于安卓；iOS 不引入）。
+    implementation("com.alipay.sdk:alipaysdk-android:15.8.43@aar")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 

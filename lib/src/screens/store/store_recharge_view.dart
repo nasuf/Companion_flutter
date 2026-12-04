@@ -15,8 +15,8 @@ class _RechargeStoreView extends StatelessWidget {
     this.onConvertGamePoints,
     this.priceLabelFor,
     this.submitting = false,
-    this.wechatPayEnabled = false,
-    this.onOpenWechatStore,
+    this.androidPaymentEnabled = false,
+    this.onAndroidPay,
   });
 
   final bool paymentsEnabled;
@@ -37,27 +37,27 @@ class _RechargeStoreView extends StatelessWidget {
   /// 充值购买进行中：按钮转圈禁用，防重复下单。
   final bool submitting;
 
-  /// 安卓专用：服务号 H5 微信支付开关（后台 + 部署开关都打开才为 true）。
-  /// iOS 上始终为 false，不显示该入口。
-  final bool wechatPayEnabled;
+  /// 安卓专用：有没有可用的付款方式（支付宝或微信服务号）。
+  /// iOS 上始终为 false。
+  final bool androidPaymentEnabled;
 
-  /// 安卓专用：点击充值按钮时调用，弹窗引导去服务号付款。
-  final VoidCallback? onOpenWechatStore;
+  /// 安卓专用：点击充值按钮时调用，打开安卓支付页。
+  final VoidCallback? onAndroidPay;
 
-  /// 安卓的钞票充值走服务号微信支付（没有 Apple 内购）。
-  bool get _viaWechat =>
+  /// 安卓的钞票充值走安卓支付页（支付宝 / 微信服务号，没有 Apple 内购）。
+  bool get _viaAndroidPayment =>
       currency == _StoreCurrency.ticket &&
-      wechatPayEnabled &&
-      onOpenWechatStore != null &&
+      androidPaymentEnabled &&
+      onAndroidPay != null &&
       defaultTargetPlatform != TargetPlatform.iOS;
 
-  // 安卓走微信也保持「立即充值」：去微信的说明在点击后的确认弹窗里。
+  // 安卓也保持「立即充值」：支付方式在点击后的支付页里选。
   String get _submitLabel =>
       currency == _StoreCurrency.ticket ? '立即充值' : '立即兑换';
 
   VoidCallback? get _onPressed {
     if (currency != _StoreCurrency.ticket) return onSubmit;
-    if (_viaWechat) return onOpenWechatStore;
+    if (_viaAndroidPayment) return onAndroidPay;
     return paymentsEnabled ? onSubmit : null;
   }
 

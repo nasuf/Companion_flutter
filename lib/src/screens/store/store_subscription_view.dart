@@ -19,8 +19,8 @@ class _SubscriptionStoreView extends StatefulWidget {
     this.isVip = false,
     this.vipUntil,
     this.showAutoRenewPlan = true,
-    this.wechatPayEnabled = false,
-    this.onOpenWechatStore,
+    this.androidPaymentEnabled = false,
+    this.onAndroidPay,
   });
 
   final bool paymentsEnabled;
@@ -52,11 +52,11 @@ class _SubscriptionStoreView extends StatefulWidget {
   /// 所以 `IapProducts.subscriptionPlans` 与续费判断都不受影响。
   final bool showAutoRenewPlan;
 
-  /// 安卓专用：服务号 H5 微信支付能否下单。为 true 时购买按钮点击后弹窗引导去服务号付款。
-  final bool wechatPayEnabled;
+  /// 安卓专用：有没有可用的付款方式（支付宝或微信服务号）。为 true 时购买按钮打开安卓支付页。
+  final bool androidPaymentEnabled;
 
-  /// 安卓专用：点购买按钮时调用。
-  final VoidCallback? onOpenWechatStore;
+  /// 安卓专用：点购买按钮时调用，打开支付页。
+  final VoidCallback? onAndroidPay;
 
   static const _plans = [
     ('连续包月', '¥29', '¥39', '特惠推荐'),
@@ -94,12 +94,12 @@ class _SubscriptionStoreViewState extends State<_SubscriptionStoreView> {
       ? const [0, 1, 2, 3]
       : const [1, 2, 3];
 
-  /// 安卓的会员购买走服务号微信支付（没有 Apple 内购）。
+  /// 安卓的会员购买走安卓支付页（支付宝 / 微信服务号，没有 Apple 内购）。
   /// 「管理订阅」是 Apple 侧的操作，不走这条路。
-  bool get _viaWechat =>
+  bool get _viaAndroidPayment =>
       widget.subscribeUi.action != StoreSubscribeAction.manageSubscription &&
-      widget.wechatPayEnabled &&
-      widget.onOpenWechatStore != null &&
+      widget.androidPaymentEnabled &&
+      widget.onAndroidPay != null &&
       defaultTargetPlatform != TargetPlatform.iOS;
 
   VoidCallback? get _onPressed {
@@ -107,8 +107,8 @@ class _SubscriptionStoreViewState extends State<_SubscriptionStoreView> {
         StoreSubscribeAction.manageSubscription) {
       return widget.onSubscribe;
     }
-    if (_viaWechat) {
-      return _agreementChecked ? widget.onOpenWechatStore : null;
+    if (_viaAndroidPayment) {
+      return _agreementChecked ? widget.onAndroidPay : null;
     }
     return _agreementChecked && widget.paymentsEnabled
         ? widget.onSubscribe
@@ -246,7 +246,7 @@ class _SubscriptionStoreViewState extends State<_SubscriptionStoreView> {
           padding: edge,
           child: _StorePrimaryButton(
             // 文案保持原样（立即开通等）：应用市场审核不允许诱导跳转的按钮文字，
-            // 去微信的说明放在点击后的确认弹窗里。
+            // 支付方式的说明放在点击后的支付页里。
             label: widget.subscribeUi.buttonLabel,
             // 未勾选会员协议则置灰不可点（合规要求用户明示同意续费条款）。
             onPressed: _onPressed,

@@ -9,6 +9,7 @@ class StorePage extends StatefulWidget {
     this.openExchange = false,
     this.openBundle = false,
     this.wechatLogin,
+    this.alipay = const AlipayPayService(),
   });
 
   final CompanionApi api;
@@ -21,6 +22,9 @@ class StorePage extends StatefulWidget {
 
   /// 手机号账号去微信付款前的绑定流程；测试注入假网关，默认走真实微信授权。
   final WeChatLoginService? wechatLogin;
+
+  /// 安卓支付页拉起支付宝用的原生桥；测试注入假实现。
+  final AlipayPayService alipay;
 
   @override
   State<StorePage> createState() => _StorePageState();
@@ -53,6 +57,7 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
   // 安卓商城开关（微信支付入口 / 连续包月档位），只在安卓读取。
   AndroidStoreSettings _androidStore = AndroidStoreSettings.closed;
   bool _openingWechatStore = false;
+  bool _openingPaymentPage = false;
   // 当前账号是否已绑定微信。初值来自进入商城时的会话，绑定成功后就地更新。
   late bool _wechatBound = widget.session.wechatBound;
   late final WeChatLoginService _wechatLogin =
@@ -164,16 +169,54 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
     }
   }
 
-  /// 安卓且后台开了微信支付：购买按钮改走服务号（iOS 永远为 false）。
-  bool get _viaWechatStore =>
+  /// 安卓且后台开了支付宝或微信支付：购买按钮改走安卓支付页（iOS 永远为 false）。
+  bool get _viaAndroidPayment =>
       defaultTargetPlatform == TargetPlatform.android &&
+      _androidStore.anyPaymentEnabled;
+
+  /// 购买按钮能否点击。安卓只看支付宝 / 微信支付开关（没有 Apple 内购，Apple
+  /// 开关对安卓无意义）；其它平台只看 Apple 内购开关。
+  bool get _purchaseEnabled => defaultTargetPlatform == TargetPlatform.android
+      ? _androidStore.anyPaymentEnabled
+      : _realMoneyPaymentsEnabled;
+
+  /// 连续包月（档位 0）只能走微信：支付宝 APP 支付没有自动续费。
+  /// 非安卓平台不受影响。
+  bool get _androidPlanPayable =>
+      defaultTargetPlatform != TargetPlatform.android ||
+      _selectedPlan != 0 ||
       _androidStore.wechatPayEnabled;
 
-  /// 购买按钮能否点击。安卓只看微信支付开关（没有 Apple 内购，Apple 开关
-  /// 对安卓无意义）；其它平台只看 Apple 内购开关。
-  bool get _purchaseEnabled => defaultTargetPlatform == TargetPlatform.android
-      ? _androidStore.wechatPayEnabled
-      : _realMoneyPaymentsEnabled;
+  /// 安卓独立支付页：支付宝在 App 内直接付款，微信沿用服务号引导
+  /// （[_openWechatStore]，流程不变）。支付宝到账后刷新会员与钱包。
+  Future<void> _openPaymentPage(StorePaymentItem item) async {
+    // 快速双击购买按钮不能推两个支付页。
+    if (_openingPaymentPage) return;
+    _openingPaymentPage = true;
+    final bool? paid;
+    try {
+      paid = await Navigator.of(context).push<bool>(
+        CompanionPageRoute(
+          builder: (context) => StorePaymentPage(
+            api: widget.api,
+            session: widget.session,
+            item: item,
+            alipayEnabled: _androidStore.alipayEnabled,
+            wechatEnabled: _androidStore.wechatPayEnabled,
+            onWechatPay: _openWechatStore,
+            alipay: widget.alipay,
+          ),
+        ),
+      );
+    } finally {
+      _openingPaymentPage = false;
+    }
+    if (paid != true || !mounted) return;
+    setState(() {
+      _walletFuture = _loadWallet();
+    });
+    await _loadMembership();
+  }
 
   /// 安卓购买入口：引导用户去服务号付款。
   ///
@@ -182,6 +225,7 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
   /// 只能复制服务号名称 + 拉起微信，剩下的步骤由弹窗文字说明。
   /// 手机号注册、还没绑定微信的账号先绑定：服务号按微信身份认账号，不绑定
   /// 付了款也到不了这个账号。
+  /// 由安卓支付页（[StorePaymentPage]）在用户选择微信支付时调用。
   Future<void> _openWechatStore(String what) async {
     if (_openingWechatStore) return;
     _openingWechatStore = true;
@@ -337,8 +381,17 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
   int get _selectedPlan {
     final picked = _pickedPlan;
     if (picked == 0 && !_showAutoRenewPlan) return 1;
-    return picked ?? (_showAutoRenewPlan ? 0 : 1);
+    return picked ?? (_showAutoRenewPlan && _autoRenewDefaultPayable ? 0 : 1);
   }
+
+  /// 安卓只开了支付宝时，连续包月买不了（只能走微信），默认别选中它，
+  /// 否则一进订阅页按钮就是灰的。已有续费的账号仍默认在连续包月上，
+  /// 那里是「管理订阅」的入口。
+  bool get _autoRenewDefaultPayable =>
+      defaultTargetPlatform != TargetPlatform.android ||
+      _autoRenewActive ||
+      _androidStore.wechatPayEnabled ||
+      !_androidStore.anyPaymentEnabled;
 
   StoreSubscribeUiState get _subscribeUi => resolveStoreSubscribeUi(
     isVip: _isVip,
@@ -1182,13 +1235,17 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
         onRestore: _handleRestore,
         onRedeemCode: _handleRedeemCode,
         subscribing: _subscribing,
-        paymentsEnabled: _purchaseEnabled,
+        // 安卓的连续包月只能走微信：只开支付宝时这一档不可买，也不能落回
+        // Apple 内购那条路径。
+        paymentsEnabled: _purchaseEnabled && _androidPlanPayable,
         // 安卓默认隐藏连续包月（服务号 H5 付款没有自动续费能力）。但已有
         // 活跃续费的账号必须留着这个档位：否则在 iOS 订阅、换到安卓登录的
         // 用户看不到「管理订阅」，没有任何地方能停掉扣款。
         showAutoRenewPlan: _showAutoRenewPlan,
-        wechatPayEnabled: _androidStore.wechatPayEnabled,
-        onOpenWechatStore: () => _openWechatStore('会员'),
+        androidPaymentEnabled:
+            _androidStore.anyPaymentEnabled && _androidPlanPayable,
+        onAndroidPay: () =>
+            _openPaymentPage(StorePaymentItem.vipPlan(_selectedPlan)),
         isVip: _isVip,
         vipUntil: _vipUntil,
         subscribeUi: _subscribeUi,
@@ -1241,8 +1298,11 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
         onConvertGamePoints: _openGamePointConvert,
         submitting: _rechargeSubmitting,
         paymentsEnabled: _purchaseEnabled,
-        wechatPayEnabled: _androidStore.wechatPayEnabled,
-        onOpenWechatStore: () => _openWechatStore('钞票'),
+        androidPaymentEnabled: _androidStore.anyPaymentEnabled,
+        onAndroidPay: () {
+          final pack = _activeRechargePacks[_selectedRecharge];
+          _openPaymentPage(StorePaymentItem.tickets(pack.amount, pack.cost));
+        },
         priceLabelFor: (pack) => pack.currency == _StoreCurrency.ticket
             ? _iap.priceLabel(IapProducts.ticket(pack.amount))
             : null,
@@ -1258,8 +1318,8 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
       await _showVipTrialUnavailable();
       return;
     }
-    if (offer.isVipTrial && _viaWechatStore) {
-      await _openWechatStore('月度 VIP 体验');
+    if (offer.isVipTrial && _viaAndroidPayment) {
+      await _openPaymentPage(StorePaymentItem.vipTrial);
       return;
     }
     if (offer.isVipTrial) {

@@ -77,7 +77,6 @@ class WalletLedgerItem {
   }
 }
 
-
 class StoreCatalogStatus {
   const StoreCatalogStatus({
     required this.isVip,
@@ -402,7 +401,6 @@ class ChatQuotaBlocked {
   }
 }
 
-
 class StoreBundlePurchaseResponse {
   const StoreBundlePurchaseResponse({
     required this.wallet,
@@ -500,14 +498,15 @@ class StoreExchangeResponse {
   }
 }
 
-/// 安卓商城的两个后台开关。iOS 不读这个接口。
+/// 安卓商城的后台开关。iOS 不读这个接口。
 class AndroidStoreSettings {
   const AndroidStoreSettings({
     required this.wechatPayEnabled,
     required this.autoRenewPlanEnabled,
+    this.alipayEnabled = false,
   });
 
-  /// 读不到或请求失败时的保守取值：两项都关。
+  /// 读不到或请求失败时的保守取值：全部关闭。
   static const closed = AndroidStoreSettings(
     wechatPayEnabled: false,
     autoRenewPlanEnabled: false,
@@ -519,12 +518,60 @@ class AndroidStoreSettings {
   /// 订阅页是否展示「连续包月」档位。
   final bool autoRenewPlanEnabled;
 
+  /// App 内能否直接拉起支付宝付款（部署开关 + 后台开关都打开）。
+  final bool alipayEnabled;
+
+  /// 安卓有没有任何一种付款方式可用：决定购买按钮能否点、能否进支付页。
+  bool get anyPaymentEnabled => wechatPayEnabled || alipayEnabled;
+
   @override
   bool operator ==(Object other) =>
       other is AndroidStoreSettings &&
       other.wechatPayEnabled == wechatPayEnabled &&
-      other.autoRenewPlanEnabled == autoRenewPlanEnabled;
+      other.autoRenewPlanEnabled == autoRenewPlanEnabled &&
+      other.alipayEnabled == alipayEnabled;
 
   @override
-  int get hashCode => Object.hash(wechatPayEnabled, autoRenewPlanEnabled);
+  int get hashCode =>
+      Object.hash(wechatPayEnabled, autoRenewPlanEnabled, alipayEnabled);
+}
+
+/// 支付宝下单结果：`order_string` 交给支付宝 SDK 拉起收银台。
+class AlipayOrder {
+  const AlipayOrder({
+    required this.outTradeNo,
+    required this.amountFen,
+    required this.orderString,
+    this.sandbox = false,
+  });
+
+  factory AlipayOrder.fromJson(Map<String, dynamic> json) => AlipayOrder(
+    outTradeNo: json['out_trade_no'] as String,
+    amountFen: (json['amount_fen'] as num).toInt(),
+    orderString: json['order_string'] as String,
+    sandbox: json['sandbox'] == true,
+  );
+
+  final String outTradeNo;
+  final int amountFen;
+  final String orderString;
+
+  /// 服务端用的是沙箱网关：SDK 也要切到沙箱环境拉起。
+  final bool sandbox;
+}
+
+/// 服务端订单状态：`granted` 才算到账，SDK 的返回码只用于提示。
+class AlipayOrderStatus {
+  const AlipayOrderStatus({required this.status});
+
+  factory AlipayOrderStatus.fromJson(Map<String, dynamic> json) =>
+      AlipayOrderStatus(status: json['status'] as String? ?? 'created');
+
+  final String status;
+
+  bool get granted => status == 'granted';
+
+  /// 不会再变成 granted 的终态（校验失败 / 已退款）。closed 不算：关单后
+  /// 支付宝仍确认付款时服务端照常发放。
+  bool get finalWithoutGrant => status == 'failed' || status == 'refunded';
 }

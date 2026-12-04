@@ -72,6 +72,8 @@
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
         <package android:name="com.tencent.mm" />
+        <!-- 支付宝 SDK 需要检测支付宝 App 是否安装 -->
+        <package android:name="com.eg.android.AlipayGphone" />
         <package android:name="com.xingin.xhs" />
         <package android:name="com.sina.weibo" />
         <package android:name="com.ss.android.article.news" />

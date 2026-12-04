@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:companion_flutter/companion_api.dart';
 import 'package:companion_flutter/main.dart';
 import 'package:companion_flutter/models.dart';
+import 'package:companion_flutter/src/payment/alipay_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,28 @@ class _Api extends CompanionApi {
   int reads = 0;
   AndroidStoreSettings android = AndroidStoreSettings.closed;
   int androidReads = 0;
+  final alipayOrders = <String>[];
+  int alipayStatusReads = 0;
+  String alipayStatus = 'granted';
+  int alipayAmountFen = 100;
+  bool statusHangs = false;
+  @override
+  Future<AlipayOrder> createAlipayOrder(String productId) async {
+    alipayOrders.add(productId);
+    return AlipayOrder(
+      outTradeNo: 'AL1',
+      amountFen: alipayAmountFen,
+      orderString: 'signed-order',
+    );
+  }
+
+  @override
+  Future<AlipayOrderStatus> getAlipayOrderStatus(String outTradeNo) async {
+    alipayStatusReads++;
+    if (statusHangs) return Completer<AlipayOrderStatus>().future;
+    return AlipayOrderStatus(status: alipayStatus);
+  }
+
   int meReads = 0;
   @override
   Future<AuthSession> getMe(String token) async {
@@ -36,13 +60,17 @@ class _Api extends CompanionApi {
     return gate?.future ?? enabled;
   }
 
+  int walletReads = 0;
   @override
-  Future<WalletBalance> getWallet({String? agentId}) async =>
-      const WalletBalance(
-        ticketBalance: 1000,
-        pointBalance: 1000,
-        achievementPointsSynced: 0,
-      );
+  Future<WalletBalance> getWallet({String? agentId}) async {
+    walletReads++;
+    return const WalletBalance(
+      ticketBalance: 1000,
+      pointBalance: 1000,
+      achievementPointsSynced: 0,
+    );
+  }
+
   @override
   Future<IapMembership> getIapMembership({int historyLimit = 50}) async =>
       IapMembership(
@@ -72,6 +100,27 @@ class _Bind extends WeChatLoginService {
   }
 }
 
+/// 支付宝 SDK 替身：不拉起真支付宝，直接返回给定的 resultStatus。
+class _Alipay extends AlipayPayService {
+  _Alipay([this.resultStatus = '9000']);
+  final String resultStatus;
+  final orders = <String>[];
+  @override
+  Future<AlipayPayResult> pay(
+    String orderString, {
+    bool sandbox = false,
+  }) async {
+    orders.add(orderString);
+    return AlipayPayResult(resultStatus: resultStatus);
+  }
+}
+
+const _bothChannels = AndroidStoreSettings(
+  wechatPayEnabled: true,
+  autoRenewPlanEnabled: false,
+  alipayEnabled: true,
+);
+
 const boundSession = AuthSession(
   token: 'synthetic',
   userId: 'test',
@@ -97,6 +146,7 @@ Future<void> _show(
   bool bundle = false,
   AuthSession user = session,
   WeChatLoginService? wechatLogin,
+  AlipayPayService alipay = const AlipayPayService(),
 }) async {
   t.view.physicalSize = const Size(390, 844);
   t.view.devicePixelRatio = 1;
@@ -107,6 +157,7 @@ Future<void> _show(
         api: api,
         session: user,
         wechatLogin: wechatLogin,
+        alipay: alipay,
         openTicketRecharge: recharge,
         openBundle: bundle,
       ),
@@ -126,7 +177,10 @@ Finder _subscriptionScroll() => find
 double _planBorderWidth(WidgetTester t, String title) {
   final box = t.widget<AnimatedContainer>(
     find
-        .ancestor(of: find.text(title), matching: find.byType(AnimatedContainer))
+        .ancestor(
+          of: find.text(title),
+          matching: find.byType(AnimatedContainer),
+        )
         .first,
   );
   return ((box.decoration as BoxDecoration).border as Border).top.width;
@@ -141,6 +195,26 @@ CupertinoButton _button(WidgetTester t, String label) =>
           )
           .first,
     );
+
+/// 安卓购买按钮先进独立支付页，勾选协议后才能「确认付款」。
+Future<void> _openPaymentPage(WidgetTester t, Finder buy) async {
+  await t.tap(buy);
+  await t.pumpAndSettle();
+  expect(find.text('确认支付'), findsOneWidget);
+  await t.tap(find.text('已阅读同意'));
+  await t.pump();
+}
+
+Future<void> _confirmPayment(WidgetTester t) async {
+  await t.tap(find.textContaining('确认付款'));
+  await t.pumpAndSettle();
+}
+
+Future<void> _leavePaymentPage(WidgetTester t) async {
+  Navigator.of(t.element(find.text('确认支付'))).pop();
+  await t.pumpAndSettle();
+}
+
 void main() {
   testWidgets(
     'subscription stays fixed when it fits while payment availability changes silently',
@@ -310,33 +384,35 @@ void main() {
     expect(find.text('用户协议'), findsWidgets);
     expect(t.takeException(), isNull);
   });
-  testWidgets('loading and network errors never enable cash recharge', (
-    t,
-  ) async {
-    final api = _Api()..gate = Completer<bool>();
-    await _show(t, api, recharge: true);
-    expect(_button(t, '立即充值').onPressed, isNull);
-    final rechargeButton = t.getRect(find.text('立即充值'));
-    await t.dragFrom(const Offset(195, 320), const Offset(0, -180));
-    await t.pump(const Duration(milliseconds: 300));
-    expect(t.getRect(find.text('立即充值')), rechargeButton);
-    api.gate!.completeError(const ApiException(503, 'unavailable'));
-    await t.pump();
-    await t.pump();
-    expect(_button(t, '立即充值').onPressed, isNull);
-    expect(find.text('购买服务暂不可用，请稍后重试'), findsNothing);
-    expect(t.getRect(find.text('立即充值')), rechargeButton);
-    api.gate = null;
-    api.enabled = true;
-    await t.pump(const Duration(seconds: 10));
-    await t.pump();
-    expect(_button(t, '立即充值').onPressed, isNotNull);
-    expect(t.getRect(find.text('立即充值')), rechargeButton);
-    api.fails = true;
-    await t.pump(const Duration(seconds: 10));
-    await t.pump();
-    expect(_button(t, '立即充值').onPressed, isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  testWidgets(
+    'loading and network errors never enable cash recharge',
+    (t) async {
+      final api = _Api()..gate = Completer<bool>();
+      await _show(t, api, recharge: true);
+      expect(_button(t, '立即充值').onPressed, isNull);
+      final rechargeButton = t.getRect(find.text('立即充值'));
+      await t.dragFrom(const Offset(195, 320), const Offset(0, -180));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(t.getRect(find.text('立即充值')), rechargeButton);
+      api.gate!.completeError(const ApiException(503, 'unavailable'));
+      await t.pump();
+      await t.pump();
+      expect(_button(t, '立即充值').onPressed, isNull);
+      expect(find.text('购买服务暂不可用，请稍后重试'), findsNothing);
+      expect(t.getRect(find.text('立即充值')), rechargeButton);
+      api.gate = null;
+      api.enabled = true;
+      await t.pump(const Duration(seconds: 10));
+      await t.pump();
+      expect(_button(t, '立即充值').onPressed, isNotNull);
+      expect(t.getRect(find.text('立即充值')), rechargeButton);
+      api.fails = true;
+      await t.pump(const Duration(seconds: 10));
+      await t.pump();
+      expect(_button(t, '立即充值').onPressed, isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
   testWidgets(
     'internal point conversion remains enabled with real-money switch off',
     (t) async {
@@ -390,10 +466,11 @@ void main() {
   testWidgets('Android routes both purchases to WeChat and hides auto-renew', (
     t,
   ) async {
-    final api = _Api()..android = const AndroidStoreSettings(
-      wechatPayEnabled: true,
-      autoRenewPlanEnabled: false,
-    );
+    final api = _Api()
+      ..android = const AndroidStoreSettings(
+        wechatPayEnabled: true,
+        autoRenewPlanEnabled: false,
+      );
     await _show(t, api, recharge: true, user: boundSession);
     await t.pump();
     // 充值页：按钮文案保持原样（应用市场审核），不额外加入口行。
@@ -417,12 +494,16 @@ void main() {
     await t.tap(find.text('已阅读同意'));
     await t.pump();
     expect(_button(t, '立即开通').onPressed, isNotNull);
-    await t.tap(find.text('立即开通'));
-    await t.pumpAndSettle();
+    await _openPaymentPage(t, find.text('立即开通'));
+    // 只开了微信：支付页没有支付宝，默认就是微信。
+    expect(find.text('支付宝'), findsNothing);
+    expect(find.text('会员月卡'), findsOneWidget);
+    await _confirmPayment(t);
     expect(find.text('前往微信服务号支付'), findsOneWidget);
     expect(find.textContaining('会员需要在微信服务号'), findsOneWidget);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
+    await _leavePaymentPage(t);
 
     // 开关打开后连续包月回来。
     api.android = const AndroidStoreSettings(
@@ -443,15 +524,16 @@ void main() {
   testWidgets('a phone-only account binds WeChat before the payment guide', (
     t,
   ) async {
-    final api = _Api()..android = const AndroidStoreSettings(
-      wechatPayEnabled: true,
-      autoRenewPlanEnabled: false,
-    );
+    final api = _Api()
+      ..android = const AndroidStoreSettings(
+        wechatPayEnabled: true,
+        autoRenewPlanEnabled: false,
+      );
     final bind = _Bind()..succeed = false;
     await _show(t, api, recharge: true, wechatLogin: bind);
     await t.pump();
-    await t.tap(find.text('立即充值'));
-    await t.pumpAndSettle();
+    await _openPaymentPage(t, find.text('立即充值'));
+    await _confirmPayment(t);
     // 先弹绑定框，不直接出支付引导。
     expect(find.text('请先绑定微信'), findsOneWidget);
     expect(find.text('前往微信服务号支付'), findsNothing);
@@ -461,22 +543,21 @@ void main() {
     expect(bind.calls, 0);
     expect(find.text('前往微信服务号支付'), findsNothing);
     // 绑定失败：提示原因，仍不进入支付引导。
-    await t.tap(find.text('立即充值'));
-    await t.pumpAndSettle();
+    await _confirmPayment(t);
     await t.tap(find.text('绑定微信'));
     await t.pumpAndSettle();
     expect(bind.calls, 1);
     expect(find.text('已取消微信登录'), findsOneWidget);
     expect(find.text('前往微信服务号支付'), findsNothing);
     await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle(); // 等提示条收起，别挡住「确认付款」
     // 绑定成功：紧接着弹出正常的支付引导，引导框里写明已绑定成功（底部提示
     // 会被弹框盖住），新会话交给 AuthGate，之后不再要求绑定。
     bind.succeed = true;
     final published = <AuthSession>[];
     final sub = authSessionUpdatesForTesting.listen(published.add);
     addTearDown(sub.cancel);
-    await t.tap(find.text('立即充值'));
-    await t.pumpAndSettle();
+    await _confirmPayment(t);
     await t.tap(find.text('绑定微信'));
     await t.pumpAndSettle();
     expect(bind.calls, 2);
@@ -486,8 +567,7 @@ void main() {
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
     await t.pump(const Duration(seconds: 2));
-    await t.tap(find.text('立即充值'));
-    await t.pumpAndSettle();
+    await _confirmPayment(t);
     expect(find.text('请先绑定微信'), findsNothing);
     expect(find.text('前往微信服务号支付'), findsOneWidget);
     // 已绑定账号的引导框不重复说「绑定成功」。
@@ -495,51 +575,54 @@ void main() {
     expect(api.meReads, 0);
   });
 
-  testWidgets('VIP trial button follows only the payment flag, like plans', (
-    t,
-  ) async {
-    // 已体验过：开关打开时按钮照常可点、文案不变，点击后才说明限购，
-    // 不拉起 Apple 支付。
-    final api = _Api()
-      ..enabled = true
-      ..trialAvailable = false;
-    await _show(t, api, bundle: true);
-    await t.pump();
-    final trial = find.textContaining('立即体验');
-    await t.scrollUntilVisible(
-      trial,
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
-    expect(find.text('¥1 立即体验'), findsOneWidget);
-    expect(find.textContaining('暂不可购买'), findsNothing);
-    final button = find
-        .ancestor(of: trial, matching: find.byType(CupertinoButton))
-        .first;
-    expect(t.widget<CupertinoButton>(button).onPressed, isNotNull);
-    await t.tap(trial);
-    await t.pumpAndSettle();
-    expect(find.text('每个账号只能体验一次，你已经体验过了。'), findsOneWidget);
-    expect(find.textContaining('将支付'), findsNothing);
-    await t.tap(find.text('知道了'));
-    await t.pumpAndSettle();
+  testWidgets(
+    'VIP trial button follows only the payment flag, like plans',
+    (t) async {
+      // 已体验过：开关打开时按钮照常可点、文案不变，点击后才说明限购，
+      // 不拉起 Apple 支付。
+      final api = _Api()
+        ..enabled = true
+        ..trialAvailable = false;
+      await _show(t, api, bundle: true);
+      await t.pump();
+      final trial = find.textContaining('立即体验');
+      await t.scrollUntilVisible(
+        trial,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('¥1 立即体验'), findsOneWidget);
+      expect(find.textContaining('暂不可购买'), findsNothing);
+      final button = find
+          .ancestor(of: trial, matching: find.byType(CupertinoButton))
+          .first;
+      expect(t.widget<CupertinoButton>(button).onPressed, isNotNull);
+      await t.tap(trial);
+      await t.pumpAndSettle();
+      expect(find.text('每个账号只能体验一次，你已经体验过了。'), findsOneWidget);
+      expect(find.textContaining('将支付'), findsNothing);
+      await t.tap(find.text('知道了'));
+      await t.pumpAndSettle();
 
-    // 开关关闭：与订阅 tab 一样只是不可点，文案保持不变。
-    api.enabled = false;
-    await t.pump(const Duration(seconds: 10));
-    await t.pumpAndSettle();
-    expect(find.text('¥1 立即体验'), findsOneWidget);
-    expect(t.widget<CupertinoButton>(button).onPressed, isNull);
-    expect(t.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      // 开关关闭：与订阅 tab 一样只是不可点，文案保持不变。
+      api.enabled = false;
+      await t.pump(const Duration(seconds: 10));
+      await t.pumpAndSettle();
+      expect(find.text('¥1 立即体验'), findsOneWidget);
+      expect(t.widget<CupertinoButton>(button).onPressed, isNull);
+      expect(t.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   testWidgets('Android VIP trial opens the WeChat guide instead of IAP', (
     t,
   ) async {
-    final api = _Api()..android = const AndroidStoreSettings(
-      wechatPayEnabled: true,
-      autoRenewPlanEnabled: false,
-    );
+    final api = _Api()
+      ..android = const AndroidStoreSettings(
+        wechatPayEnabled: true,
+        autoRenewPlanEnabled: false,
+      );
     await _show(t, api, bundle: true, user: boundSession);
     await t.pump();
     final trial = find.textContaining('立即体验');
@@ -553,8 +636,9 @@ void main() {
         .ancestor(of: trial, matching: find.byType(CupertinoButton))
         .first;
     expect(t.widget<CupertinoButton>(button).onPressed, isNotNull);
-    await t.tap(trial);
-    await t.pumpAndSettle();
+    await _openPaymentPage(t, trial);
+    expect(find.text('确认付款 ¥1'), findsOneWidget);
+    await _confirmPayment(t);
     expect(find.text('前往微信服务号支付'), findsOneWidget);
     expect(find.textContaining('月度 VIP 体验需要在微信服务号'), findsOneWidget);
     expect(find.textContaining('内购暂不可用'), findsNothing);
@@ -610,21 +694,29 @@ void main() {
   testWidgets('the WeChat guidance dialog renders real text, not mojibake', (
     t,
   ) async {
-    final api = _Api()..android = const AndroidStoreSettings(
-      wechatPayEnabled: true,
-      autoRenewPlanEnabled: false,
-    );
+    final api = _Api()
+      ..android = const AndroidStoreSettings(
+        wechatPayEnabled: true,
+        autoRenewPlanEnabled: false,
+      );
     await _show(t, api, recharge: true, user: boundSession);
     await t.pump();
-    await t.tap(find.text('立即充值'));
-    await t.pumpAndSettle();
+    await _openPaymentPage(t, find.text('立即充值'));
+    await _confirmPayment(t);
     // 弹窗正文是用户走这条路看到的第一屏，必须可读：不能有替换字符。
     final body = t
         .widgetList<Text>(find.byType(Text))
         .map((w) => w.data ?? '')
         .join('\n');
     expect(body.contains('\uFFFD'), isFalse, reason: body);
-    expect(find.textContaining('伴生小助手'), findsOneWidget);
+    // 支付页的微信行也写了服务号名，这里只看引导框。
+    expect(
+      find.descendant(
+        of: find.byType(CupertinoAlertDialog),
+        matching: find.textContaining('伴生小助手'),
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('服务号名称已复制'), findsOneWidget);
     expect(find.text('打开微信'), findsOneWidget);
     // 取消后不写剪贴板、不拉起微信。
@@ -632,4 +724,338 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('打开微信'), findsNothing);
   });
+
+  testWidgets(
+    'the Android payment page defaults to Alipay and waits for the server',
+    (t) async {
+      final api = _Api()
+        ..android = const AndroidStoreSettings(
+          wechatPayEnabled: true,
+          autoRenewPlanEnabled: false,
+          alipayEnabled: true,
+        );
+      final alipay = _Alipay();
+      await _show(t, api, recharge: true, user: boundSession, alipay: alipay);
+      await t.pump();
+      await _openPaymentPage(t, find.text('立即充值'));
+      // 两种方式都在，默认选中支付宝；账号与「无法转移」写在付款前。
+      expect(find.text('支付宝'), findsOneWidget);
+      expect(find.text('微信支付'), findsOneWidget);
+      expect(find.text('支付后权益无法转移到其他账号'), findsOneWidget);
+      expect(find.text('确认付款 ¥1'), findsOneWidget);
+      await _confirmPayment(t);
+      // 价格由服务端按商品 id 决定；到账以服务端订单状态为准。
+      expect(api.alipayOrders, ['ali.ticket.10']);
+      expect(alipay.orders, ['signed-order']);
+      expect(api.alipayStatusReads, 1);
+      expect(find.text('确认支付'), findsNothing);
+      expect(find.text('支付成功，权益已到账'), findsOneWidget);
+      // 不走微信引导。
+      expect(find.text('前往微信服务号支付'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the payment page shows the official Alipay and WeChat app icons',
+    (t) async {
+      final api = _Api()..android = _bothChannels;
+      await _show(
+        t,
+        api,
+        recharge: true,
+        user: boundSession,
+        alipay: _Alipay(),
+      );
+      await t.pump();
+      await _openPaymentPage(t, find.text('立即充值'));
+      final assets = t
+          .widgetList<Image>(find.byType(Image))
+          .map((image) => image.image)
+          .whereType<AssetImage>()
+          .map((image) => image.assetName)
+          .toSet();
+      expect(
+        assets,
+        containsAll(['assets/payment/alipay.png', 'assets/payment/wechat.png']),
+      );
+    },
+  );
+
+  testWidgets('a paid Alipay order refreshes the wallet when the page closes', (
+    t,
+  ) async {
+    final api = _Api()..android = _bothChannels;
+    await _show(t, api, recharge: true, user: boundSession, alipay: _Alipay());
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即充值'));
+    final before = api.walletReads;
+    await _confirmPayment(t);
+    expect(api.walletReads, greaterThan(before));
+  });
+
+  testWidgets('back is blocked while an Alipay result is being confirmed', (
+    t,
+  ) async {
+    final api = _Api()
+      ..android = _bothChannels
+      ..alipayStatus = 'created';
+    await _show(t, api, recharge: true, user: boundSession, alipay: _Alipay());
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即充值'));
+    await t.tap(find.textContaining('确认付款'));
+    await t.pump();
+    await t.pump();
+    expect(api.alipayStatusReads, 1);
+    // 查单中按返回：页面留着，继续查单。
+    await t.binding.handlePopRoute();
+    await t.pump();
+    expect(find.text('确认支付'), findsOneWidget);
+    // 查满仍未到账：提示稍后自动到账、不要重复支付，并按「可能已付」刷新。
+    final before = api.walletReads;
+    for (var i = 0; i < 20; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(api.alipayStatusReads, 8);
+    expect(find.text('支付结果确认中'), findsOneWidget);
+    await t.tap(find.text('知道了'));
+    await t.pumpAndSettle();
+    expect(find.text('确认支付'), findsNothing);
+    expect(api.walletReads, greaterThan(before));
+  });
+
+  testWidgets('a closed Alipay order tells the user it was not credited', (
+    t,
+  ) async {
+    final api = _Api()
+      ..android = _bothChannels
+      ..alipayStatus = 'failed';
+    await _show(t, api, recharge: true, user: boundSession, alipay: _Alipay());
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即充值'));
+    // 查单期间按钮在转圈，不能 pumpAndSettle。
+    await t.tap(find.textContaining('确认付款'));
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('支付未到账'), findsOneWidget);
+    expect(api.alipayStatusReads, 1);
+  });
+
+  testWidgets(
+    'a hung status request cannot trap the user on the payment page',
+    (t) async {
+      final api = _Api()
+        ..android = _bothChannels
+        ..statusHangs = true;
+      await _show(
+        t,
+        api,
+        recharge: true,
+        user: boundSession,
+        alipay: _Alipay(),
+      );
+      await t.pump();
+      await _openPaymentPage(t, find.text('立即充值'));
+      await t.tap(find.textContaining('确认付款'));
+      for (var i = 0; i < 70; i++) {
+        await t.pump(const Duration(seconds: 1));
+      }
+      expect(api.alipayStatusReads, 8);
+      expect(find.text('支付结果确认中'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'an unconfirmed network error does not claim the payment went through',
+    (t) async {
+      final api = _Api()
+        ..android = _bothChannels
+        ..alipayStatus = 'created';
+      await _show(
+        t,
+        api,
+        recharge: true,
+        user: boundSession,
+        alipay: _Alipay('6002'),
+      );
+      await t.pump();
+      await _openPaymentPage(t, find.text('立即充值'));
+      await t.tap(find.textContaining('确认付款'));
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(seconds: 1));
+      }
+      expect(find.text('暂未确认到付款'), findsOneWidget);
+      expect(find.text('支付结果确认中'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'an Alipay network error still checks the order with the server',
+    (t) async {
+      // 6002 可能发生在扣款之后：不能直接判定没付，否则用户会再付一次。
+      final api = _Api()..android = _bothChannels;
+      await _show(
+        t,
+        api,
+        recharge: true,
+        user: boundSession,
+        alipay: _Alipay('6002'),
+      );
+      await t.pump();
+      await _openPaymentPage(t, find.text('立即充值'));
+      await _confirmPayment(t);
+      expect(api.alipayStatusReads, 1);
+      expect(find.text('支付成功，权益已到账'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a definite Alipay failure stays on the page without polling', (
+    t,
+  ) async {
+    final api = _Api()..android = _bothChannels;
+    await _show(
+      t,
+      api,
+      recharge: true,
+      user: boundSession,
+      alipay: _Alipay('4000'),
+    );
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即充值'));
+    await _confirmPayment(t);
+    expect(api.alipayStatusReads, 0);
+    expect(find.text('支付未完成，请稍后重试'), findsOneWidget);
+    expect(find.text('确认支付'), findsOneWidget);
+  });
+
+  testWidgets('a server price change stops before the Alipay cashier opens', (
+    t,
+  ) async {
+    final api = _Api()
+      ..android = _bothChannels
+      ..alipayAmountFen = 200;
+    final alipay = _Alipay();
+    await _show(t, api, recharge: true, user: boundSession, alipay: alipay);
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即充值'));
+    await _confirmPayment(t);
+    expect(alipay.orders, isEmpty);
+    expect(find.text('价格已调整，请更新 App 后购买'), findsOneWidget);
+  });
+
+  testWidgets('a cancelled Alipay payment stays on the page without polling', (
+    t,
+  ) async {
+    final api = _Api()
+      ..android = const AndroidStoreSettings(
+        wechatPayEnabled: false,
+        autoRenewPlanEnabled: false,
+        alipayEnabled: true,
+      );
+    await _show(t, api, recharge: true, alipay: _Alipay('6001'));
+    await t.pump();
+    // 只开支付宝也能买：购买按钮看的是任一渠道。
+    expect(_button(t, '立即充值').onPressed, isNotNull);
+    await _openPaymentPage(t, find.text('立即充值'));
+    expect(find.text('微信支付'), findsNothing);
+    await _confirmPayment(t);
+    expect(api.alipayStatusReads, 0);
+    expect(find.text('已取消支付'), findsOneWidget);
+    expect(find.text('确认支付'), findsOneWidget);
+  });
+
+  testWidgets(
+    'choosing WeChat on the payment page keeps the service-account guide',
+    (t) async {
+      final api = _Api()
+        ..android = const AndroidStoreSettings(
+          wechatPayEnabled: true,
+          autoRenewPlanEnabled: false,
+          alipayEnabled: true,
+        );
+      final alipay = _Alipay();
+      await _show(t, api, recharge: true, user: boundSession, alipay: alipay);
+      await t.pump();
+      await _openPaymentPage(t, find.text('立即充值'));
+      await t.tap(find.text('微信支付'));
+      await t.pump();
+      await _confirmPayment(t);
+      expect(find.text('前往微信服务号支付'), findsOneWidget);
+      expect(find.textContaining('钞票需要在微信服务号'), findsOneWidget);
+      expect(api.alipayOrders, isEmpty);
+      expect(alipay.orders, isEmpty);
+      await t.tap(find.text('取消'));
+      await t.pumpAndSettle();
+    },
+  );
+
+  testWidgets('the auto-renew plan is only offered through WeChat', (t) async {
+    // 支付宝 APP 支付是一次性收款，连续包月不能用它买。
+    final api = _Api()
+      ..android = const AndroidStoreSettings(
+        wechatPayEnabled: true,
+        autoRenewPlanEnabled: true,
+        alipayEnabled: true,
+      );
+    await _show(t, api, user: boundSession);
+    await t.pumpAndSettle();
+    expect(_planBorderWidth(t, '连续包月'), 2.4);
+    await t.ensureVisible(find.text('已阅读同意'));
+    await t.pump();
+    await t.tap(find.text('已阅读同意'));
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即开通'));
+    expect(find.text('支付宝'), findsNothing);
+    expect(find.text('微信支付'), findsOneWidget);
+    expect(find.text('连续包月'), findsOneWidget);
+  });
+
+  testWidgets('with only Alipay open the auto-renew plan cannot be bought', (
+    t,
+  ) async {
+    final api = _Api()
+      ..android = const AndroidStoreSettings(
+        wechatPayEnabled: false,
+        autoRenewPlanEnabled: true,
+        alipayEnabled: true,
+      );
+    await _show(t, api, user: boundSession);
+    await t.pumpAndSettle();
+    // 默认落在月卡上，一进来就能用支付宝买。
+    expect(_planBorderWidth(t, '月卡'), 2.4);
+    await t.ensureVisible(find.text('已阅读同意'));
+    await t.pump();
+    await t.tap(find.text('已阅读同意'));
+    await t.pump();
+    expect(_button(t, '立即开通').onPressed, isNotNull);
+    // 主动选连续包月：只能走微信，按钮不可点，也不能落回 Apple 内购。
+    await t.tap(find.text('连续包月'));
+    await t.pumpAndSettle();
+    expect(_button(t, '立即开通').onPressed, isNull);
+  });
+
+  test(
+    'AlipayPayService sends the signed order over the native channel',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel('companion/alipay');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      MethodCall? received;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        received = call;
+        return {'resultStatus': '9000', 'memo': '', 'result': '{}'};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final result = await const AlipayPayService().pay(
+        'signed',
+        sandbox: true,
+      );
+      expect(received?.method, 'pay');
+      expect(received?.arguments, {'orderString': 'signed', 'sandbox': true});
+      expect(result.resultStatus, '9000');
+      expect(result.cancelled, isFalse);
+      expect(result.failed, isFalse);
+    },
+  );
 }
