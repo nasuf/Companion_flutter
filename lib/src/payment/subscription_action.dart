@@ -176,6 +176,8 @@ String membershipTierLabel(String? productId) {
       return '季度会员';
     case IapProducts.vipYear:
       return '年度会员';
+    case IapProducts.vipYear3:
+      return '3年会员';
     case IapProducts.vipTrial:
       return '体验会员';
     default:
@@ -198,6 +200,8 @@ String membershipPlanBadgeLabel({
       return '季度VIP';
     case IapProducts.vipYear:
       return '年度VIP';
+    case IapProducts.vipYear3:
+      return '3年VIP';
     case IapProducts.vipTrial:
       return '体验VIP';
     default:

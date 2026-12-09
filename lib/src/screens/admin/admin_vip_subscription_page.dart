@@ -392,6 +392,7 @@ const _vipPlanFilters = <(String, String?)>[
   ('月卡', 'com.bansheng.vip.month'),
   ('季卡', 'com.bansheng.vip.quarter'),
   ('年卡', 'com.bansheng.vip.year'),
+  ('3年卡', 'com.bansheng.vip.year3'),
   ('体验', 'com.bansheng.vip.trial'),
 ];
 
@@ -520,7 +521,7 @@ class _VipSubscribersTabState extends State<_VipSubscribersTab> {
               children: [
                 Text(
                   '所有当前或曾经拥有 VIP 的用户。「连续包月」为自动续订，会显示下次续期'
-                  '时间；月/季/年卡与 ¥1 体验为一次性时长包，无续期。管理员手动设置的 '
+                  '时间；月/季/年/3年卡与 ¥1 体验为一次性时长包，无续期。管理员手动设置的 '
                   'VIP 也会出现，套餐显示「手动设置」。',
                   style: TextStyle(
                     color: AppColors.muted,

@@ -93,7 +93,7 @@
       "type": "Consumable"
     },
     {
-      "displayPrice": "39.00",
+      "displayPrice": "9.90",
       "familyShareable": false,
       "internalID": "958974945",
       "localizations": [
@@ -108,7 +108,7 @@
       "type": "Consumable"
     },
     {
-      "displayPrice": "89.00",
+      "displayPrice": "19.90",
       "familyShareable": false,
       "internalID": "1414615928",
       "localizations": [
@@ -123,7 +123,7 @@
       "type": "Consumable"
     },
     {
-      "displayPrice": "249.00",
+      "displayPrice": "69.00",
       "familyShareable": false,
       "internalID": "559621258",
       "localizations": [
@@ -135,6 +135,21 @@
       ],
       "productID": "com.bansheng.vip.year",
       "referenceName": "vip_year",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "99.00",
+      "familyShareable": false,
+      "internalID": "1578168361",
+      "localizations": [
+        {
+          "description": "3年卡会员",
+          "displayName": "3年卡会员",
+          "locale": "zh_CN"
+        }
+      ],
+      "productID": "com.bansheng.vip.year3",
+      "referenceName": "vip_year3",
       "type": "Consumable"
     },
     {

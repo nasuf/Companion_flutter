@@ -367,31 +367,19 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
     await _loadMembership();
   }
 
-  /// 安卓默认隐藏连续包月（服务号 H5 付款没有自动续费能力）。但已有活跃续费
-  /// 的账号必须留着这个档位：否则在 iOS 订阅、换到安卓登录的用户看不到
-  /// 「管理订阅」，没有任何地方能停掉扣款。
-  bool get _showAutoRenewPlan =>
-      defaultTargetPlatform != TargetPlatform.android ||
-      _androidStore.autoRenewPlanEnabled ||
-      _autoRenewActive;
+  /// 连续包月已下架，新用户看不到。已有活跃续费的账号必须留着这个档位：
+  /// 否则看不到「管理订阅」，没有任何地方能停掉扣款。
+  bool get _showAutoRenewPlan => _autoRenewActive;
 
   /// 选中的档位。连续包月是 `_plans[0]`，它被隐藏时落到月卡，避免选中一个
-  /// 界面上不存在的档位。开关与会员状态都是异步到的、后台还能随时改，所以
-  /// 这里每次按当前可见性重算：用户点过连续包月后开关又被关掉，也会回到月卡。
+  /// 界面上不存在的档位。续订状态是异步到的，所以每次按当前可见性重算：
+  /// 用户点过连续包月后续订又失效，也会回到月卡。
   int get _selectedPlan {
     final picked = _pickedPlan;
     if (picked == 0 && !_showAutoRenewPlan) return 1;
-    return picked ?? (_showAutoRenewPlan && _autoRenewDefaultPayable ? 0 : 1);
+    // 有续订的账号默认停在连续包月上，那里是「管理订阅」的入口。
+    return picked ?? (_showAutoRenewPlan ? 0 : 1);
   }
-
-  /// 安卓只开了支付宝时，连续包月买不了（只能走微信），默认别选中它，
-  /// 否则一进订阅页按钮就是灰的。已有续费的账号仍默认在连续包月上，
-  /// 那里是「管理订阅」的入口。
-  bool get _autoRenewDefaultPayable =>
-      defaultTargetPlatform != TargetPlatform.android ||
-      _autoRenewActive ||
-      _androidStore.wechatPayEnabled ||
-      !_androidStore.anyPaymentEnabled;
 
   StoreSubscribeUiState get _subscribeUi => resolveStoreSubscribeUi(
     isVip: _isVip,

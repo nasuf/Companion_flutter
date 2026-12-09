@@ -5,7 +5,6 @@ class _PlanCard extends StatelessWidget {
     required this.selected,
     required this.title,
     required this.price,
-    required this.origin,
     required this.onTap,
     this.badge,
     this.isCurrentPlan = false,
@@ -15,7 +14,6 @@ class _PlanCard extends StatelessWidget {
   final bool isCurrentPlan;
   final String title;
   final String price;
-  final String origin;
   final String? badge;
   final VoidCallback onTap;
 
@@ -24,7 +22,6 @@ class _PlanCard extends StatelessWidget {
     final w = _W2b.resolve(context);
     // 卡片始终是浅底：选中只把边框描成深蓝、加一圈蓝光，而不是整卡刷蓝。
     final titleColor = w.ink;
-    final originColor = w.inkSoft;
     return CupertinoButton(
       minimumSize: Size.zero,
       padding: EdgeInsets.zero,
@@ -148,24 +145,6 @@ class _PlanCard extends StatelessWidget {
                             fontWeight: FontWeight.w900,
                             letterSpacing: -0.5,
                             decoration: TextDecoration.none,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      // 原价同样单行自适应，避免美元长串折行撑高卡片。
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          origin,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(
-                            color: originColor,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0,
-                            decoration: TextDecoration.lineThrough,
-                            decorationColor: originColor,
                           ),
                         ),
                       ),

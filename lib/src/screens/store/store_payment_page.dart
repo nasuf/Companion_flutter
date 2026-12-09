@@ -14,9 +14,10 @@ class StorePaymentItem {
   /// 支付宝渠道的商品与价格（分）。必须与服务端
   /// `app/services/payments/alipay/catalog.py` 逐项一致。
   static const _vipPlans = {
-    1: ('ali.vip.month', '月卡', 3900, '31 天会员权益'),
-    2: ('ali.vip.quarter', '季卡', 8900, '93 天会员权益'),
-    3: ('ali.vip.year', '年卡', 24900, '372 天会员权益'),
+    1: ('ali.vip.month', '月卡', 990, '31 天会员权益'),
+    2: ('ali.vip.quarter', '季卡', 1990, '93 天会员权益'),
+    3: ('ali.vip.year', '年卡', 6900, '372 天会员权益'),
+    4: ('ali.vip.year3', '3年卡', 9900, '1095 天会员权益'),
   };
 
   /// 订阅页档位（下标同 `_SubscriptionStoreView._plans`）。

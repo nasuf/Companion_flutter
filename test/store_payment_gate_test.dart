@@ -479,7 +479,7 @@ void main() {
     // Apple 内购关着也能点，因为它走的是微信而不是 StoreKit。
     expect(_button(t, '立即充值').onPressed, isNotNull);
 
-    // 订阅页：按钮文案不变，连续包月档位按开关隐藏。
+    // 订阅页：按钮文案不变，连续包月已下架，新用户看不到。
     await t.tap(find.text('订阅'));
     await t.pumpAndSettle();
     expect(find.text('连续包月'), findsNothing);
@@ -505,14 +505,14 @@ void main() {
     await t.pumpAndSettle();
     await _leavePaymentPage(t);
 
-    // 开关打开后连续包月回来。
+    // 下架后，后台的安卓连续包月开关也不能让它回来。
     api.android = const AndroidStoreSettings(
       wechatPayEnabled: true,
       autoRenewPlanEnabled: true,
     );
     await t.pump(const Duration(seconds: 10));
     await t.pumpAndSettle();
-    expect(find.text('连续包月'), findsOneWidget);
+    expect(find.text('连续包月'), findsNothing);
 
     // 微信支付关掉后回到 Apple 内购的置灰逻辑。
     api.android = AndroidStoreSettings.closed;
@@ -665,7 +665,9 @@ void main() {
       expect(find.text('立即充值'), findsOneWidget);
       await t.tap(find.text('订阅'));
       await t.pumpAndSettle();
-      expect(find.text('连续包月'), findsOneWidget);
+      expect(find.text('连续包月'), findsNothing);
+      // 第 4 张卡在横向列表里排在屏幕外，需要滑动才看得到。
+      expect(find.text('3年卡', skipOffstage: false), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     } finally {
       debugDefaultTargetPlatformOverride = null;
@@ -989,28 +991,7 @@ void main() {
     },
   );
 
-  testWidgets('the auto-renew plan is only offered through WeChat', (t) async {
-    // 支付宝 APP 支付是一次性收款，连续包月不能用它买。
-    final api = _Api()
-      ..android = const AndroidStoreSettings(
-        wechatPayEnabled: true,
-        autoRenewPlanEnabled: true,
-        alipayEnabled: true,
-      );
-    await _show(t, api, user: boundSession);
-    await t.pumpAndSettle();
-    expect(_planBorderWidth(t, '连续包月'), 2.4);
-    await t.ensureVisible(find.text('已阅读同意'));
-    await t.pump();
-    await t.tap(find.text('已阅读同意'));
-    await t.pump();
-    await _openPaymentPage(t, find.text('立即开通'));
-    expect(find.text('支付宝'), findsNothing);
-    expect(find.text('微信支付'), findsOneWidget);
-    expect(find.text('连续包月'), findsOneWidget);
-  });
-
-  testWidgets('with only Alipay open the auto-renew plan cannot be bought', (
+  testWidgets('the 3-year plan is sold through Alipay at the new price', (
     t,
   ) async {
     final api = _Api()
@@ -1019,19 +1000,53 @@ void main() {
         autoRenewPlanEnabled: true,
         alipayEnabled: true,
       );
-    await _show(t, api, user: boundSession);
+    final alipay = _Alipay();
+    await _show(t, api, user: boundSession, alipay: alipay);
     await t.pumpAndSettle();
-    // 默认落在月卡上，一进来就能用支付宝买。
+    // 连续包月已下架：后台开关开着也不显示；默认落在月卡上。
+    expect(find.text('连续包月'), findsNothing);
     expect(_planBorderWidth(t, '月卡'), 2.4);
+    for (final price in ['¥9.9', '¥19.9', '¥69', '¥99']) {
+      expect(find.text(price, skipOffstage: false), findsOneWidget);
+    }
+    // 划线价已去掉，「最划算」角标在 3 年卡上。
+    expect(find.text('¥399', skipOffstage: false), findsNothing);
+    final year3Card = find
+        .ancestor(
+          of: find.text('3年卡', skipOffstage: false),
+          matching: find.byType(AnimatedContainer, skipOffstage: false),
+        )
+        .first;
+    expect(
+      find.descendant(
+        of: year3Card,
+        matching: find.text('最划算', skipOffstage: false),
+      ),
+      findsOneWidget,
+    );
+    // 第 4 张卡在屏幕外，滑进来再点。
+    await t.ensureVisible(find.text('3年卡', skipOffstage: false));
+    await t.pumpAndSettle();
+    await t.tap(find.text('3年卡'));
+    await t.pumpAndSettle();
+    expect(_planBorderWidth(t, '3年卡'), 2.4);
     await t.ensureVisible(find.text('已阅读同意'));
     await t.pump();
     await t.tap(find.text('已阅读同意'));
     await t.pump();
-    expect(_button(t, '立即开通').onPressed, isNotNull);
-    // 主动选连续包月：只能走微信，按钮不可点，也不能落回 Apple 内购。
-    await t.tap(find.text('连续包月'));
-    await t.pumpAndSettle();
-    expect(_button(t, '立即开通').onPressed, isNull);
+    await _openPaymentPage(t, find.text('立即开通'));
+    expect(find.text('会员3年卡'), findsOneWidget);
+    expect(find.text('1095 天会员权益，到期不自动续费'), findsOneWidget);
+    expect(find.text('确认付款 ¥99'), findsOneWidget);
+    await _confirmPayment(t);
+    expect(api.alipayOrders, ['ali.vip.year3']);
+  });
+
+  test('payment items keep fen precision in the price label', () {
+    expect(StorePaymentItem.vipPlan(1).priceLabel, '¥9.90');
+    expect(StorePaymentItem.vipPlan(2).priceLabel, '¥19.90');
+    expect(StorePaymentItem.vipPlan(3).priceLabel, '¥69');
+    expect(StorePaymentItem.vipPlan(4).priceLabel, '¥99');
   });
 
   test(

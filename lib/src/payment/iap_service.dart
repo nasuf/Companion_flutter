@@ -16,14 +16,18 @@ class IapProducts {
   static const vipMonth = '$_prefix.vip.month';
   static const vipQuarter = '$_prefix.vip.quarter';
   static const vipYear = '$_prefix.vip.year';
+  static const vipYear3 = '$_prefix.vip.year3';
   static const vipTrial = '$_prefix.vip.trial'; // ¥1 体验（消耗型 30 天）
 
-  /// 订阅页 4 个套餐（_plans 顺序：连续包月/月卡/季卡/年卡）→ product id。
+  /// 订阅页套餐（_plans 顺序：连续包月/月卡/季卡/年卡/3年卡）→ product id。
+  /// 连续包月已下架，只对仍有自动续订的账号展示（见 store_page
+  /// `_showAutoRenewPlan`），下标保留 0，续费判断与管理入口都靠它。
   static const subscriptionPlans = <String>[
     vipMonthlyAuto,
     vipMonth,
     vipQuarter,
     vipYear,
+    vipYear3,
   ];
 
   /// 只有连续包月是自动续订订阅，其余是消耗型（购买方式不同）。
@@ -37,6 +41,7 @@ class IapProducts {
     vipMonth,
     vipQuarter,
     vipYear,
+    vipYear3,
     vipTrial,
     '$_prefix.ticket.10',
     '$_prefix.ticket.80',

@@ -46,8 +46,8 @@ class _SubscriptionStoreView extends StatefulWidget {
   /// 购买+校验进行中：按钮转圈禁用。
   final bool subscribing;
 
-  /// 是否展示「连续包月」档位（`_plans[0]`）。安卓走服务号 H5 付款、没有自动
-  /// 续费能力，由后台开关控制，默认隐藏；iOS 恒为 true。
+  /// 是否展示「连续包月」档位（`_plans[0]`）。连续包月已下架，只对仍有自动续订
+  /// 的账号展示（那里是「管理订阅」入口）。
   /// 隐藏只影响渲染：`_plans` 的下标保持不变，`selectedPlan` 仍是真实下标，
   /// 所以 `IapProducts.subscriptionPlans` 与续费判断都不受影响。
   final bool showAutoRenewPlan;
@@ -58,11 +58,14 @@ class _SubscriptionStoreView extends StatefulWidget {
   /// 安卓专用：点购买按钮时调用，打开支付页。
   final VoidCallback? onAndroidPay;
 
+  /// (名称, 营销价, 角标)。营销价只在拉不到 StoreKit 本地化价格时显示，
+  /// 必须与 App Store Connect、服务端微信 / 支付宝 catalog 一致。
   static const _plans = [
-    ('连续包月', '¥29', '¥39', '特惠推荐'),
-    ('月卡', '¥39', '¥69', null),
-    ('季卡', '¥89', '¥165', null),
-    ('年卡', '¥249', '¥399', '最划算'),
+    ('连续包月', '¥29', null),
+    ('月卡', '¥9.9', null),
+    ('季卡', '¥19.9', null),
+    ('年卡', '¥69', null),
+    ('3年卡', '¥99', '最划算'),
   ];
 
   @override
@@ -90,9 +93,11 @@ class _SubscriptionStoreViewState extends State<_SubscriptionStoreView> {
   }
 
   /// 可见档位在 `_plans` 中的真实下标（隐藏连续包月时去掉 0）。
-  List<int> get _visiblePlans => widget.showAutoRenewPlan
-      ? const [0, 1, 2, 3]
-      : const [1, 2, 3];
+  List<int> get _visiblePlans {
+    final all = List.generate(_SubscriptionStoreView._plans.length, (i) => i);
+    // 连续包月（下标 0）下架后不渲染，其余档位下标不变。
+    return widget.showAutoRenewPlan ? all : all.sublist(1);
+  }
 
   /// 安卓的会员购买走安卓支付页（支付宝 / 微信服务号，没有 Apple 内购）。
   /// 「管理订阅」是 Apple 侧的操作，不走这条路。
@@ -234,8 +239,7 @@ class _SubscriptionStoreViewState extends State<_SubscriptionStoreView> {
                 isCurrentPlan: currentPlanIndex == index,
                 title: plan.$1,
                 price: localized ?? plan.$2,
-                origin: plan.$3,
-                badge: plan.$4,
+                badge: plan.$3,
                 onTap: () => _selectPlan(index),
               );
             },
