@@ -1,10 +1,47 @@
 part of 'package:companion_flutter/main.dart';
 
 class _PlanCard extends StatelessWidget {
+  static const double width = 124;
+
+  /// 价格可用宽度：卡宽减左右内边距（各 12）和选中描边（各 2.4），
+  /// 留出余量，避免选中/取消选中时价格被重新缩放。
+  static const double _priceMaxWidth = width - 24 - 6;
+  static const double _priceMaxFontSize = 32;
+
+  static TextStyle _priceStyle(double fontSize, [Color? color]) => TextStyle(
+    color: color,
+    fontSize: fontSize,
+    height: 1,
+    fontWeight: FontWeight.w900,
+    letterSpacing: -0.5,
+    decoration: TextDecoration.none,
+  );
+
+  /// 所有卡共用的价格字号：按最宽的价格缩到一行放得下，最大 32。
+  /// 「¥99」和「¥249.00」、「US$12.99」同屏时字号一致，不会一张大一张小。
+  static double priceFontSizeFor(BuildContext context, Iterable<String> prices) {
+    final painter = TextPainter(
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    );
+    var widest = 0.0;
+    for (final price in prices) {
+      painter
+        ..text = TextSpan(text: price, style: _priceStyle(_priceMaxFontSize))
+        ..layout();
+      if (painter.width > widest) widest = painter.width;
+    }
+    painter.dispose();
+    if (widest <= _priceMaxWidth) return _priceMaxFontSize;
+    return _priceMaxFontSize * _priceMaxWidth / widest;
+  }
+
   const _PlanCard({
     required this.selected,
     required this.title,
     required this.price,
+    required this.priceFontSize,
     required this.onTap,
     this.badge,
     this.isCurrentPlan = false,
@@ -14,6 +51,9 @@ class _PlanCard extends StatelessWidget {
   final bool isCurrentPlan;
   final String title;
   final String price;
+
+  /// 价格字号：由订阅页按所有可见档位里最宽的价格统一算出，保证每张卡字号一致。
+  final double priceFontSize;
   final String? badge;
   final VoidCallback onTap;
 
@@ -29,7 +69,7 @@ class _PlanCard extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
-        width: 124,
+        width: width,
         height: 136,
         // 由容器自己按「边框内沿」裁剪，角标才能严丝合缝贴住内圆角；原来那层
         // 独立 ClipRRect(24) 的圆角中心跟边框内沿不重合，左上角会露月牙缝。
@@ -106,12 +146,9 @@ class _PlanCard extends StatelessWidget {
               ),
             Center(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  12,
-                  badge == null ? 16 : 26,
-                  12,
-                  isCurrentPlan ? 28 : 16,
-                ),
+                // 上下固定各留出角标 / 「当前方案」条的高度，不随有无角标变化，
+                // 所有卡的名称和价格都落在同一水平线上（卡片正中）。
+                padding: const EdgeInsets.fromLTRB(12, 28, 12, 28),
                 // 卡片定高；系统字体调大后整组等比缩小，不撑破卡片底部。
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
@@ -129,24 +166,12 @@ class _PlanCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      // 价格单行自适应：人民币「¥29」按 32px 原样显示，美元/其它币种
-                      // 的长串（如「US$12.99」）等比缩小到一行，绝不折行。FittedBox
-                      // 只缩不放，短价保持满级字号。
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          price,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(
-                            color: titleColor,
-                            fontSize: 32,
-                            height: 1,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.5,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
+                      // 字号由 [priceFontSize] 统一给定，单行不折行。
+                      Text(
+                        price,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: _priceStyle(priceFontSize, titleColor),
                       ),
                     ],
                   ),

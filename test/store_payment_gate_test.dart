@@ -1009,6 +1009,19 @@ void main() {
     for (final price in ['¥9.9', '¥19.9', '¥69', '¥99']) {
       expect(find.text(price, skipOffstage: false), findsOneWidget);
     }
+    // 各卡价格字号一致：短价「¥99」不会比长价「¥19.9」显示得更大。
+    final priceHeights = {
+      for (final price in ['¥9.9', '¥19.9', '¥69', '¥99'])
+        t.getRect(find.text(price, skipOffstage: false)).height,
+    };
+    expect(priceHeights, hasLength(1));
+    // 带「最划算」角标的 3 年卡与普通卡的名称、价格在同一水平线上。
+    for (final (plain, badged) in [('年卡', '3年卡'), ('¥69', '¥99')]) {
+      expect(
+        t.getCenter(find.text(badged, skipOffstage: false)).dy,
+        t.getCenter(find.text(plain, skipOffstage: false)).dy,
+      );
+    }
     // 划线价已去掉，「最划算」角标在 3 年卡上。
     expect(find.text('¥399', skipOffstage: false), findsNothing);
     final year3Card = find

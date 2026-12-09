@@ -73,7 +73,7 @@ class _SubscriptionStoreView extends StatefulWidget {
 }
 
 class _SubscriptionStoreViewState extends State<_SubscriptionStoreView> {
-  static const double _planCardWidth = 124;
+  static const double _planCardWidth = _PlanCard.width;
   static const double _planGap = 12;
   static const double _planLeadPadding = 12;
 
@@ -202,6 +202,18 @@ class _SubscriptionStoreViewState extends State<_SubscriptionStoreView> {
       activeProductId: widget.activeProductId,
       vipUntil: widget.vipUntil,
     );
+    final visiblePlans = _visiblePlans;
+    String priceOf(int index) {
+      final localized = index < widget.planPrices.length
+          ? widget.planPrices[index]
+          : null;
+      return localized ?? _SubscriptionStoreView._plans[index].$2;
+    }
+
+    final priceFontSize = _PlanCard.priceFontSizeFor(
+      context,
+      visiblePlans.map(priceOf),
+    );
     // 一屏放得下时不接受拖动，保持固定布局；矮屏或系统字体调大放不下时才能滚动，
     // 否则底部的恢复购买 / 兑换激活码会被导航栏挡住、点不到。
     return ListView(
@@ -226,19 +238,17 @@ class _SubscriptionStoreViewState extends State<_SubscriptionStoreView> {
             physics: const BouncingScrollPhysics(),
             clipBehavior: Clip.none,
             padding: const EdgeInsets.fromLTRB(12, 0, 24, 0),
-            itemCount: _visiblePlans.length,
+            itemCount: visiblePlans.length,
             separatorBuilder: (_, __) => const SizedBox(width: 12),
             itemBuilder: (context, slot) {
-              final index = _visiblePlans[slot];
+              final index = visiblePlans[slot];
               final plan = _SubscriptionStoreView._plans[index];
-              final localized = index < widget.planPrices.length
-                  ? widget.planPrices[index]
-                  : null;
               return _PlanCard(
                 selected: widget.selectedPlan == index,
                 isCurrentPlan: currentPlanIndex == index,
                 title: plan.$1,
-                price: localized ?? plan.$2,
+                price: priceOf(index),
+                priceFontSize: priceFontSize,
                 badge: plan.$3,
                 onTap: () => _selectPlan(index),
               );
