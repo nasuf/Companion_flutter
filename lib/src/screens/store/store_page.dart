@@ -10,6 +10,7 @@ class StorePage extends StatefulWidget {
     this.openBundle = false,
     this.wechatLogin,
     this.alipay = const AlipayPayService(),
+    this.wechatPay = const WechatPayService(),
   });
 
   final CompanionApi api;
@@ -25,6 +26,9 @@ class StorePage extends StatefulWidget {
 
   /// 安卓支付页拉起支付宝用的原生桥；测试注入假实现。
   final AlipayPayService alipay;
+
+  /// 安卓支付页拉起微信 App 内付款；测试注入假实现。
+  final WechatPayService wechatPay;
 
   @override
   State<StorePage> createState() => _StorePageState();
@@ -54,7 +58,7 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
   StreamSubscription<IapEvent>? _iapSub;
   Timer? _paymentSettingsTimer;
   bool _realMoneyPaymentsEnabled = false;
-  // 安卓商城开关（微信支付入口 / 连续包月档位），只在安卓读取。
+  // 安卓商城开关（支付宝 / 微信 App 内 / 服务号付款入口），只在安卓读取。
   AndroidStoreSettings _androidStore = AndroidStoreSettings.closed;
   bool _openingWechatStore = false;
   bool _openingPaymentPage = false;
@@ -180,15 +184,8 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
       ? _androidStore.anyPaymentEnabled
       : _realMoneyPaymentsEnabled;
 
-  /// 连续包月（档位 0）只能走微信：支付宝 APP 支付没有自动续费。
-  /// 非安卓平台不受影响。
-  bool get _androidPlanPayable =>
-      defaultTargetPlatform != TargetPlatform.android ||
-      _selectedPlan != 0 ||
-      _androidStore.wechatPayEnabled;
-
-  /// 安卓独立支付页：支付宝在 App 内直接付款，微信沿用服务号引导
-  /// （[_openWechatStore]，流程不变）。支付宝到账后刷新会员与钱包。
+  /// 安卓独立支付页：支付宝、微信在 App 内直接付款；没开 App 内微信支付时，
+  /// 微信沿用服务号引导（[_openWechatStore]）。到账后刷新会员与钱包。
   Future<void> _openPaymentPage(StorePaymentItem item) async {
     // 快速双击购买按钮不能推两个支付页。
     if (_openingPaymentPage) return;
@@ -201,10 +198,10 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
             api: widget.api,
             session: widget.session,
             item: item,
-            alipayEnabled: _androidStore.alipayEnabled,
-            wechatEnabled: _androidStore.wechatPayEnabled,
+            settings: _androidStore,
             onWechatPay: _openWechatStore,
             alipay: widget.alipay,
+            wechatPay: widget.wechatPay,
           ),
         ),
       );
@@ -218,9 +215,9 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
     await _loadMembership();
   }
 
-  /// 安卓购买入口：引导用户去服务号付款。
+  /// 安卓购买入口：引导用户去服务号付款（后台没开 App 内微信支付时）。
   ///
-  /// 安卓没有 Apple 内购，微信 APP 支付又要求 App 先上架，所以只能走服务号
+  /// 微信 APP 支付要求 App 先上架并在开放平台开通，开通前只能走服务号
   /// H5。微信 SDK 不开放「在微信内打开指定网页」（实测 bad_param），这里
   /// 只能复制服务号名称 + 拉起微信，剩下的步骤由弹窗文字说明。
   /// 手机号注册、还没绑定微信的账号先绑定：服务号按微信身份认账号，不绑定
@@ -367,18 +364,14 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
     await _loadMembership();
   }
 
-  /// 连续包月已下架，新用户看不到。已有活跃续费的账号必须留着这个档位：
-  /// 否则看不到「管理订阅」，没有任何地方能停掉扣款。
-  bool get _showAutoRenewPlan => _autoRenewActive;
-
-  /// 选中的档位。连续包月是 `_plans[0]`，它被隐藏时落到月卡，避免选中一个
-  /// 界面上不存在的档位。续订状态是异步到的，所以每次按当前可见性重算：
-  /// 用户点过连续包月后续订又失效，也会回到月卡。
+  /// 选中的档位。连续包月是 `_plans[0]`，已下架，只对有活跃续费的账号展示；
+  /// 它被隐藏时落到月卡，避免选中一个界面上不存在的档位。续订状态是异步到的，
+  /// 所以每次按当前可见性重算：用户点过连续包月后续订又失效，也会回到月卡。
   int get _selectedPlan {
     final picked = _pickedPlan;
-    if (picked == 0 && !_showAutoRenewPlan) return 1;
+    if (picked == 0 && !_autoRenewActive) return 1;
     // 有续订的账号默认停在连续包月上，那里是「管理订阅」的入口。
-    return picked ?? (_showAutoRenewPlan ? 0 : 1);
+    return picked ?? (_autoRenewActive ? 0 : 1);
   }
 
   StoreSubscribeUiState get _subscribeUi => resolveStoreSubscribeUi(
@@ -1223,15 +1216,11 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
         onRestore: _handleRestore,
         onRedeemCode: _handleRedeemCode,
         subscribing: _subscribing,
-        // 安卓的连续包月只能走微信：只开支付宝时这一档不可买，也不能落回
-        // Apple 内购那条路径。
-        paymentsEnabled: _purchaseEnabled && _androidPlanPayable,
-        // 安卓默认隐藏连续包月（服务号 H5 付款没有自动续费能力）。但已有
-        // 活跃续费的账号必须留着这个档位：否则在 iOS 订阅、换到安卓登录的
-        // 用户看不到「管理订阅」，没有任何地方能停掉扣款。
-        showAutoRenewPlan: _showAutoRenewPlan,
-        androidPaymentEnabled:
-            _androidStore.anyPaymentEnabled && _androidPlanPayable,
+        paymentsEnabled: _purchaseEnabled,
+        // 连续包月已下架。但已有活跃续费的账号必须留着这个档位：否则在 iOS
+        // 订阅、换到安卓登录的用户看不到「管理订阅」，没有任何地方能停掉扣款。
+        showAutoRenewPlan: _autoRenewActive,
+        androidPaymentEnabled: _androidStore.anyPaymentEnabled,
         onAndroidPay: () =>
             _openPaymentPage(StorePaymentItem.vipPlan(_selectedPlan)),
         isVip: _isVip,

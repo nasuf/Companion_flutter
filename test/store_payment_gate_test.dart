@@ -3,6 +3,7 @@ import 'package:companion_flutter/companion_api.dart';
 import 'package:companion_flutter/main.dart';
 import 'package:companion_flutter/models.dart';
 import 'package:companion_flutter/src/payment/alipay_service.dart';
+import 'package:companion_flutter/src/payment/wechat_pay_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -33,10 +34,38 @@ class _Api extends CompanionApi {
   }
 
   @override
-  Future<AlipayOrderStatus> getAlipayOrderStatus(String outTradeNo) async {
+  Future<PaymentOrderStatus> getAlipayOrderStatus(String outTradeNo) async {
     alipayStatusReads++;
-    if (statusHangs) return Completer<AlipayOrderStatus>().future;
-    return AlipayOrderStatus(status: alipayStatus);
+    if (statusHangs) return Completer<PaymentOrderStatus>().future;
+    return PaymentOrderStatus(status: alipayStatus);
+  }
+
+  final wechatOrders = <String>[];
+  int wechatStatusReads = 0;
+  String wechatStatus = 'granted';
+  int wechatAmountFen = 100;
+  @override
+  Future<WechatAppOrder> createWechatAppOrder(String productId) async {
+    wechatOrders.add(productId);
+    return WechatAppOrder(
+      outTradeNo: 'WX1',
+      amountFen: wechatAmountFen,
+      params: const WechatAppPayParams(
+        appId: 'wx-app',
+        partnerId: 'mch',
+        prepayId: 'prepay-1',
+        packageValue: 'Sign=WXPay',
+        nonceStr: 'nonce',
+        timestamp: 1,
+        sign: 'signed',
+      ),
+    );
+  }
+
+  @override
+  Future<PaymentOrderStatus> getWechatOrderStatus(String outTradeNo) async {
+    wechatStatusReads++;
+    return PaymentOrderStatus(status: wechatStatus);
   }
 
   int meReads = 0;
@@ -115,9 +144,28 @@ class _Alipay extends AlipayPayService {
   }
 }
 
+/// 微信 OpenSDK 替身：不拉起真微信，直接返回给定的 errCode（或抛出 [error]）。
+class _WechatPay extends WechatPayService {
+  _WechatPay([this.errCode = 0, this.error]);
+  final int? errCode;
+  final Object? error;
+  final prepayIds = <String>[];
+  @override
+  Future<WechatPayResult> pay(WechatAppPayParams params) async {
+    prepayIds.add(params.prepayId);
+    if (error != null) throw error!;
+    return WechatPayResult(errCode);
+  }
+}
+
+const _wechatApp = AndroidStoreSettings(
+  wechatPayEnabled: true,
+  alipayEnabled: true,
+  wechatAppPayEnabled: true,
+);
+
 const _bothChannels = AndroidStoreSettings(
   wechatPayEnabled: true,
-  autoRenewPlanEnabled: false,
   alipayEnabled: true,
 );
 
@@ -147,6 +195,7 @@ Future<void> _show(
   AuthSession user = session,
   WeChatLoginService? wechatLogin,
   AlipayPayService alipay = const AlipayPayService(),
+  WechatPayService wechatPay = const WechatPayService(),
 }) async {
   t.view.physicalSize = const Size(390, 844);
   t.view.devicePixelRatio = 1;
@@ -158,6 +207,7 @@ Future<void> _show(
         session: user,
         wechatLogin: wechatLogin,
         alipay: alipay,
+        wechatPay: wechatPay,
         openTicketRecharge: recharge,
         openBundle: bundle,
       ),
@@ -343,10 +393,7 @@ void main() {
       expect(_button(t, '¥1 立即体验').onPressed, isNull);
 
       // 微信支付打开后，安卓三个入口都可点（走服务号引导）。
-      api.android = const AndroidStoreSettings(
-        wechatPayEnabled: true,
-        autoRenewPlanEnabled: false,
-      );
+      api.android = const AndroidStoreSettings(wechatPayEnabled: true);
       await t.pump(const Duration(seconds: 10));
       await t.pumpAndSettle();
       expect(_button(t, '¥1 立即体验').onPressed, isNotNull);
@@ -467,10 +514,7 @@ void main() {
     t,
   ) async {
     final api = _Api()
-      ..android = const AndroidStoreSettings(
-        wechatPayEnabled: true,
-        autoRenewPlanEnabled: false,
-      );
+      ..android = const AndroidStoreSettings(wechatPayEnabled: true);
     await _show(t, api, recharge: true, user: boundSession);
     await t.pump();
     // 充值页：按钮文案保持原样（应用市场审核），不额外加入口行。
@@ -505,15 +549,6 @@ void main() {
     await t.pumpAndSettle();
     await _leavePaymentPage(t);
 
-    // 下架后，后台的安卓连续包月开关也不能让它回来。
-    api.android = const AndroidStoreSettings(
-      wechatPayEnabled: true,
-      autoRenewPlanEnabled: true,
-    );
-    await t.pump(const Duration(seconds: 10));
-    await t.pumpAndSettle();
-    expect(find.text('连续包月'), findsNothing);
-
     // 微信支付关掉后回到 Apple 内购的置灰逻辑。
     api.android = AndroidStoreSettings.closed;
     await t.pump(const Duration(seconds: 10));
@@ -525,10 +560,7 @@ void main() {
     t,
   ) async {
     final api = _Api()
-      ..android = const AndroidStoreSettings(
-        wechatPayEnabled: true,
-        autoRenewPlanEnabled: false,
-      );
+      ..android = const AndroidStoreSettings(wechatPayEnabled: true);
     final bind = _Bind()..succeed = false;
     await _show(t, api, recharge: true, wechatLogin: bind);
     await t.pump();
@@ -619,10 +651,7 @@ void main() {
     t,
   ) async {
     final api = _Api()
-      ..android = const AndroidStoreSettings(
-        wechatPayEnabled: true,
-        autoRenewPlanEnabled: false,
-      );
+      ..android = const AndroidStoreSettings(wechatPayEnabled: true);
     await _show(t, api, bundle: true, user: boundSession);
     await t.pump();
     final trial = find.textContaining('立即体验');
@@ -653,10 +682,7 @@ void main() {
     try {
       final api = _Api()
         ..enabled = true
-        ..android = const AndroidStoreSettings(
-          wechatPayEnabled: true,
-          autoRenewPlanEnabled: false,
-        );
+        ..android = const AndroidStoreSettings(wechatPayEnabled: true);
       await _show(t, api, recharge: true);
       await t.pump(const Duration(seconds: 10));
       await t.pump();
@@ -677,14 +703,11 @@ void main() {
   testWidgets('an active auto-renew keeps its plan visible on Android', (
     t,
   ) async {
-    // 在 iOS 订阅、换到安卓登录同一账号：连续包月开关是关的，但档位必须还在，
-    // 否则用户看不到「管理订阅」，没有任何地方能停掉扣款。
+    // 在 iOS 订阅、换到安卓登录同一账号：连续包月已下架、新用户看不到，但这个
+    // 账号的档位必须还在，否则看不到「管理订阅」，没有任何地方能停掉扣款。
     final api = _Api()
       ..autoRenew = true
-      ..android = const AndroidStoreSettings(
-        wechatPayEnabled: true,
-        autoRenewPlanEnabled: false,
-      );
+      ..android = const AndroidStoreSettings(wechatPayEnabled: true);
     await _show(t, api);
     await t.pumpAndSettle();
     expect(find.text('连续包月'), findsOneWidget);
@@ -697,10 +720,7 @@ void main() {
     t,
   ) async {
     final api = _Api()
-      ..android = const AndroidStoreSettings(
-        wechatPayEnabled: true,
-        autoRenewPlanEnabled: false,
-      );
+      ..android = const AndroidStoreSettings(wechatPayEnabled: true);
     await _show(t, api, recharge: true, user: boundSession);
     await t.pump();
     await _openPaymentPage(t, find.text('立即充值'));
@@ -730,12 +750,7 @@ void main() {
   testWidgets(
     'the Android payment page defaults to Alipay and waits for the server',
     (t) async {
-      final api = _Api()
-        ..android = const AndroidStoreSettings(
-          wechatPayEnabled: true,
-          autoRenewPlanEnabled: false,
-          alipayEnabled: true,
-        );
+      final api = _Api()..android = _bothChannels;
       final alipay = _Alipay();
       await _show(t, api, recharge: true, user: boundSession, alipay: alipay);
       await t.pump();
@@ -951,7 +966,6 @@ void main() {
     final api = _Api()
       ..android = const AndroidStoreSettings(
         wechatPayEnabled: false,
-        autoRenewPlanEnabled: false,
         alipayEnabled: true,
       );
     await _show(t, api, recharge: true, alipay: _Alipay('6001'));
@@ -969,12 +983,7 @@ void main() {
   testWidgets(
     'choosing WeChat on the payment page keeps the service-account guide',
     (t) async {
-      final api = _Api()
-        ..android = const AndroidStoreSettings(
-          wechatPayEnabled: true,
-          autoRenewPlanEnabled: false,
-          alipayEnabled: true,
-        );
+      final api = _Api()..android = _bothChannels;
       final alipay = _Alipay();
       await _show(t, api, recharge: true, user: boundSession, alipay: alipay);
       await t.pump();
@@ -997,13 +1006,12 @@ void main() {
     final api = _Api()
       ..android = const AndroidStoreSettings(
         wechatPayEnabled: false,
-        autoRenewPlanEnabled: true,
         alipayEnabled: true,
       );
     final alipay = _Alipay();
     await _show(t, api, user: boundSession, alipay: alipay);
     await t.pumpAndSettle();
-    // 连续包月已下架：后台开关开着也不显示；默认落在月卡上。
+    // 连续包月已下架，不显示；默认落在月卡上。
     expect(find.text('连续包月'), findsNothing);
     expect(_planBorderWidth(t, '月卡'), 2.4);
     for (final price in ['¥9.9', '¥19.9', '¥69', '¥99']) {
@@ -1053,6 +1061,152 @@ void main() {
     expect(find.text('确认付款 ¥99'), findsOneWidget);
     await _confirmPayment(t);
     expect(api.alipayOrders, ['ali.vip.year3']);
+  });
+
+  testWidgets(
+    'WeChat App pay launches WeChat in-app and waits for the server',
+    (t) async {
+      final api = _Api()..android = _wechatApp;
+      final wechat = _WechatPay();
+      final alipay = _Alipay();
+      await _show(
+        t,
+        api,
+        recharge: true,
+        user: boundSession,
+        alipay: alipay,
+        wechatPay: wechat,
+      );
+      await t.pump();
+      await _openPaymentPage(t, find.text('立即充值'));
+      expect(find.text('在微信中直接完成付款'), findsOneWidget);
+      expect(find.textContaining('前往微信服务号'), findsNothing);
+      await t.tap(find.text('微信支付'));
+      await t.pump();
+      await _confirmPayment(t);
+      // 微信商品 id 前缀 wx.；不走服务号引导，也不碰支付宝。
+      expect(api.wechatOrders, ['wx.ticket.10']);
+      expect(wechat.prepayIds, ['prepay-1']);
+      expect(api.wechatStatusReads, 1);
+      expect(api.alipayOrders, isEmpty);
+      expect(find.text('前往微信服务号支付'), findsNothing);
+      expect(find.text('确认支付'), findsNothing);
+      expect(find.text('支付成功，权益已到账'), findsOneWidget);
+    },
+  );
+
+  testWidgets('WeChat App pay alone is enough to buy on Android', (t) async {
+    final api = _Api()
+      ..android = const AndroidStoreSettings(
+        wechatPayEnabled: false,
+        wechatAppPayEnabled: true,
+      );
+    final wechat = _WechatPay();
+    await _show(t, api, user: boundSession, wechatPay: wechat);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('已阅读同意'));
+    await t.pump();
+    await t.tap(find.text('已阅读同意'));
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即开通'));
+    // 只有微信一种方式：默认就选中它。
+    expect(find.text('支付宝'), findsNothing);
+    await _confirmPayment(t);
+    expect(api.wechatOrders, ['wx.vip.month']);
+  });
+
+  testWidgets('a cancelled or price-changed WeChat payment never polls', (
+    t,
+  ) async {
+    final api = _Api()..android = _wechatApp;
+    final wechat = _WechatPay(-2);
+    await _show(t, api, recharge: true, user: boundSession, wechatPay: wechat);
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即充值'));
+    await t.tap(find.text('微信支付'));
+    await t.pump();
+    await _confirmPayment(t);
+    expect(find.text('已取消支付'), findsOneWidget);
+    expect(api.wechatStatusReads, 0);
+    expect(find.text('确认支付'), findsOneWidget);
+
+    // 等上一条提示消失，新提示才会显示。
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+    api.wechatAmountFen = 200;
+    await _confirmPayment(t);
+    expect(wechat.prepayIds, ['prepay-1']);
+    expect(find.text('价格已调整，请更新 App 后购买'), findsOneWidget);
+  });
+
+  testWidgets('an unknown WeChat result still checks the order', (t) async {
+    // 没收到微信回调（errCode 为 null）也可能已经扣款：要去服务端查单。
+    final api = _Api()
+      ..android = _wechatApp
+      ..wechatStatus = 'created';
+    await _show(
+      t,
+      api,
+      recharge: true,
+      user: boundSession,
+      wechatPay: _WechatPay(null),
+    );
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即充值'));
+    await t.tap(find.text('微信支付'));
+    await t.pump();
+    await t.tap(find.textContaining('确认付款'));
+    for (var i = 0; i < 20; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(api.wechatStatusReads, 8);
+    expect(find.text('暂未确认到付款'), findsOneWidget);
+  });
+
+  testWidgets('a missing WeChat app is reported without polling', (t) async {
+    final api = _Api()..android = _wechatApp;
+    await _show(
+      t,
+      api,
+      recharge: true,
+      user: boundSession,
+      wechatPay: _WechatPay(0, const WechatPayUnavailable('请先安装微信')),
+    );
+    await t.pump();
+    await _openPaymentPage(t, find.text('立即充值'));
+    await t.tap(find.text('微信支付'));
+    await t.pump();
+    await _confirmPayment(t);
+    expect(find.text('请先安装微信'), findsOneWidget);
+    expect(api.wechatStatusReads, 0);
+    expect(find.text('确认支付'), findsOneWidget);
+  });
+
+  test('WechatAppOrder parses the signed OpenSDK params', () {
+    final order = WechatAppOrder.fromJson({
+      'out_trade_no': 'WX9',
+      'amount_fen': 990,
+      'pay_params': {
+        'appid': 'wx-app',
+        'partnerid': '1900000109',
+        'prepayid': 'wx201410272009395522657a690389285100',
+        'package': 'Sign=WXPay',
+        'noncestr': 'abc',
+        'timestamp': '1700000000',
+        'sign': 'c2ln',
+      },
+    });
+    expect(order.outTradeNo, 'WX9');
+    expect(order.amountFen, 990);
+    expect(order.params.partnerId, '1900000109');
+    expect(order.params.packageValue, 'Sign=WXPay');
+    expect(order.params.timestamp, 1700000000);
+    expect(
+      const WechatPayResult(0).succeeded &&
+          const WechatPayResult(-2).cancelled &&
+          const WechatPayResult(-1).failed,
+      isTrue,
+    );
   });
 
   test('payment items keep fen precision in the price label', () {

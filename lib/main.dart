@@ -48,6 +48,7 @@ import 'src/chat/reply_ui_delay.dart';
 import 'src/payment/alipay_service.dart';
 import 'src/payment/iap_service.dart';
 import 'src/payment/subscription_action.dart';
+import 'src/payment/wechat_pay_service.dart';
 import 'offline_models.dart';
 import 'src/services/client_info.dart';
 import 'src/services/device_location.dart';

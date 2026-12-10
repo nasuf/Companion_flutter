@@ -47,15 +47,15 @@ mixin _CompanionApiStore on _CompanionApiCore {
     }
   }
 
-  /// 安卓商城开关：服务号 H5 付款、支付宝付款、是否展示连续包月档位。
+  /// 安卓商城开关：服务号 H5 付款、支付宝付款、App 内微信付款。
   /// 只在安卓调用；读不到时全部按关闭处理（见 AndroidStoreSettings.closed）。
   Future<AndroidStoreSettings> getAndroidStoreSettings() async {
     final json = await _request('GET', '/store/android-settings');
     if (json is! Map) return AndroidStoreSettings.closed;
     return AndroidStoreSettings(
       wechatPayEnabled: json['wechat_pay_purchases_enabled'] == true,
-      autoRenewPlanEnabled: json['android_auto_renew_enabled'] == true,
       alipayEnabled: json['alipay_purchases_enabled'] == true,
+      wechatAppPayEnabled: json['wechat_app_pay_enabled'] == true,
     );
   }
 
@@ -71,14 +71,36 @@ mixin _CompanionApiStore on _CompanionApiCore {
     return AlipayOrder.fromJson(json);
   }
 
-  Future<AlipayOrderStatus> getAlipayOrderStatus(String outTradeNo) async {
+  Future<PaymentOrderStatus> getAlipayOrderStatus(String outTradeNo) async {
     final json =
         await _request(
               'GET',
               '/pay/alipay/orders/${Uri.encodeComponent(outTradeNo)}',
             )
             as Map<String, dynamic>;
-    return AlipayOrderStatus.fromJson(json);
+    return PaymentOrderStatus.fromJson(json);
+  }
+
+  /// 安卓 App 内微信下单（APP 支付）。价格同样由服务端按 [productId] 决定。
+  Future<WechatAppOrder> createWechatAppOrder(String productId) async {
+    final json =
+        await _request(
+              'POST',
+              '/pay/wechat/app-orders',
+              body: {'product_id': productId},
+            )
+            as Map<String, dynamic>;
+    return WechatAppOrder.fromJson(json);
+  }
+
+  Future<PaymentOrderStatus> getWechatOrderStatus(String outTradeNo) async {
+    final json =
+        await _request(
+              'GET',
+              '/pay/wechat/orders/${Uri.encodeComponent(outTradeNo)}',
+            )
+            as Map<String, dynamic>;
+    return PaymentOrderStatus.fromJson(json);
   }
 
   Future<WalletBalance> getWallet({String? agentId}) async {

@@ -52,7 +52,7 @@ class _SubscriptionStoreView extends StatefulWidget {
   /// 所以 `IapProducts.subscriptionPlans` 与续费判断都不受影响。
   final bool showAutoRenewPlan;
 
-  /// 安卓专用：有没有可用的付款方式（支付宝或微信服务号）。为 true 时购买按钮打开安卓支付页。
+  /// 安卓专用：有没有可用的付款方式（支付宝或微信）。为 true 时购买按钮打开安卓支付页。
   final bool androidPaymentEnabled;
 
   /// 安卓专用：点购买按钮时调用，打开支付页。
@@ -99,7 +99,7 @@ class _SubscriptionStoreViewState extends State<_SubscriptionStoreView> {
     return widget.showAutoRenewPlan ? all : all.sublist(1);
   }
 
-  /// 安卓的会员购买走安卓支付页（支付宝 / 微信服务号，没有 Apple 内购）。
+  /// 安卓的会员购买走安卓支付页（支付宝 / 微信，没有 Apple 内购）。
   /// 「管理订阅」是 Apple 侧的操作，不走这条路。
   bool get _viaAndroidPayment =>
       widget.subscribeUi.action != StoreSubscribeAction.manageSubscription &&

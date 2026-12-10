@@ -37,14 +37,14 @@ class _RechargeStoreView extends StatelessWidget {
   /// 充值购买进行中：按钮转圈禁用，防重复下单。
   final bool submitting;
 
-  /// 安卓专用：有没有可用的付款方式（支付宝或微信服务号）。
+  /// 安卓专用：有没有可用的付款方式（支付宝或微信）。
   /// iOS 上始终为 false。
   final bool androidPaymentEnabled;
 
   /// 安卓专用：点击充值按钮时调用，打开安卓支付页。
   final VoidCallback? onAndroidPay;
 
-  /// 安卓的钞票充值走安卓支付页（支付宝 / 微信服务号，没有 Apple 内购）。
+  /// 安卓的钞票充值走安卓支付页（支付宝 / 微信，没有 Apple 内购）。
   bool get _viaAndroidPayment =>
       currency == _StoreCurrency.ticket &&
       androidPaymentEnabled &&

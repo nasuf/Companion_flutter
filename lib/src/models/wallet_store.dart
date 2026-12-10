@@ -502,38 +502,36 @@ class StoreExchangeResponse {
 class AndroidStoreSettings {
   const AndroidStoreSettings({
     required this.wechatPayEnabled,
-    required this.autoRenewPlanEnabled,
     this.alipayEnabled = false,
+    this.wechatAppPayEnabled = false,
   });
 
   /// 读不到或请求失败时的保守取值：全部关闭。
-  static const closed = AndroidStoreSettings(
-    wechatPayEnabled: false,
-    autoRenewPlanEnabled: false,
-  );
+  static const closed = AndroidStoreSettings(wechatPayEnabled: false);
 
   /// 服务号 H5 微信支付能否下单（部署开关 + 后台开关都打开）。
   final bool wechatPayEnabled;
 
-  /// 订阅页是否展示「连续包月」档位。
-  final bool autoRenewPlanEnabled;
-
   /// App 内能否直接拉起支付宝付款（部署开关 + 后台开关都打开）。
   final bool alipayEnabled;
 
+  /// App 内能否直接拉起微信付款（APP 支付）。关着时微信走服务号引导。
+  final bool wechatAppPayEnabled;
+
   /// 安卓有没有任何一种付款方式可用：决定购买按钮能否点、能否进支付页。
-  bool get anyPaymentEnabled => wechatPayEnabled || alipayEnabled;
+  bool get anyPaymentEnabled =>
+      wechatPayEnabled || alipayEnabled || wechatAppPayEnabled;
 
   @override
   bool operator ==(Object other) =>
       other is AndroidStoreSettings &&
       other.wechatPayEnabled == wechatPayEnabled &&
-      other.autoRenewPlanEnabled == autoRenewPlanEnabled &&
-      other.alipayEnabled == alipayEnabled;
+      other.alipayEnabled == alipayEnabled &&
+      other.wechatAppPayEnabled == wechatAppPayEnabled;
 
   @override
   int get hashCode =>
-      Object.hash(wechatPayEnabled, autoRenewPlanEnabled, alipayEnabled);
+      Object.hash(wechatPayEnabled, alipayEnabled, wechatAppPayEnabled);
 }
 
 /// 支付宝下单结果：`order_string` 交给支付宝 SDK 拉起收银台。
@@ -560,18 +558,70 @@ class AlipayOrder {
   final bool sandbox;
 }
 
-/// 服务端订单状态：`granted` 才算到账，SDK 的返回码只用于提示。
-class AlipayOrderStatus {
-  const AlipayOrderStatus({required this.status});
+/// 微信 APP 支付下单结果：[params] 交给微信 OpenSDK 拉起付款。
+class WechatAppOrder {
+  const WechatAppOrder({
+    required this.outTradeNo,
+    required this.amountFen,
+    required this.params,
+  });
 
-  factory AlipayOrderStatus.fromJson(Map<String, dynamic> json) =>
-      AlipayOrderStatus(status: json['status'] as String? ?? 'created');
+  factory WechatAppOrder.fromJson(Map<String, dynamic> json) {
+    final params = Map<String, dynamic>.from(json['pay_params'] as Map);
+    return WechatAppOrder(
+      outTradeNo: json['out_trade_no'] as String,
+      amountFen: (json['amount_fen'] as num).toInt(),
+      params: WechatAppPayParams(
+        appId: params['appid'] as String,
+        partnerId: params['partnerid'] as String,
+        prepayId: params['prepayid'] as String,
+        packageValue: params['package'] as String,
+        nonceStr: params['noncestr'] as String,
+        timestamp: int.parse(params['timestamp'] as String),
+        sign: params['sign'] as String,
+      ),
+    );
+  }
+
+  final String outTradeNo;
+  final int amountFen;
+  final WechatAppPayParams params;
+}
+
+/// 微信 OpenSDK `PayReq` 的入参，由服务端签好名。
+class WechatAppPayParams {
+  const WechatAppPayParams({
+    required this.appId,
+    required this.partnerId,
+    required this.prepayId,
+    required this.packageValue,
+    required this.nonceStr,
+    required this.timestamp,
+    required this.sign,
+  });
+
+  final String appId;
+  final String partnerId;
+  final String prepayId;
+  final String packageValue;
+  final String nonceStr;
+  final int timestamp;
+  final String sign;
+}
+
+/// 服务端订单状态（支付宝、微信同一套）：`granted` 才算到账，SDK 的返回码
+/// 只用于提示。
+class PaymentOrderStatus {
+  const PaymentOrderStatus({required this.status});
+
+  factory PaymentOrderStatus.fromJson(Map<String, dynamic> json) =>
+      PaymentOrderStatus(status: json['status'] as String? ?? 'created');
 
   final String status;
 
   bool get granted => status == 'granted';
 
   /// 不会再变成 granted 的终态（校验失败 / 已退款）。closed 不算：关单后
-  /// 支付宝仍确认付款时服务端照常发放。
+  /// 支付渠道仍确认付款时服务端照常发放。
   bool get finalWithoutGrant => status == 'failed' || status == 'refunded';
 }
