@@ -43,7 +43,6 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
   int _selectedRecharge = 0;
   bool _isVip = false;
   DateTime? _vipUntil; // 会员到期时间（本地显示用），null=未开通/未拉到
-  bool _vipTrialAvailable = true;
   bool _autoRenewActive = false;
   bool _autoRenewEnabled = false;
   DateTime? _subscriptionExpires;
@@ -172,11 +171,6 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
       setState(() => _androidStore = settings);
     }
   }
-
-  /// 安卓且后台开了支付宝或微信支付：购买按钮改走安卓支付页（iOS 永远为 false）。
-  bool get _viaAndroidPayment =>
-      defaultTargetPlatform == TargetPlatform.android &&
-      _androidStore.anyPaymentEnabled;
 
   /// 购买按钮能否点击。安卓只看支付宝 / 微信支付开关（没有 Apple 内购，Apple
   /// 开关对安卓无意义）；其它平台只看 Apple 内购开关。
@@ -331,14 +325,6 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
         _realMoneyPaymentsEnabled = true;
       });
     } catch (error) {
-      // 体验已用过（任一渠道）或会员期内：服务端在扣款前拒绝。开关没变，
-      // 不能像下面那样把付费按钮置灰。
-      if (error is ApiException &&
-          error.statusCode == 409 &&
-          error.message == 'trial_already_used') {
-        if (mounted) setState(() => _vipTrialAvailable = false);
-        throw const IapPurchaseUnavailable(kIapTrialUsedMessage);
-      }
       final disabled =
           error is ApiException &&
           error.statusCode == 403 &&
@@ -410,7 +396,6 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
             _walletFuture = Future.value(r.wallet);
             _isVip = r.vip.isVip;
             _vipUntil = r.vip.vipUntil;
-            _vipTrialAvailable = r.vip.vipTrialAvailable;
           }
         });
         if (event.replay) {
@@ -494,7 +479,6 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
     setState(() {
       _isVip = membership.vip.isVip;
       _vipUntil = membership.vip.vipUntil;
-      _vipTrialAvailable = membership.vip.vipTrialAvailable;
       _autoRenewActive = membership.autoRenewActive;
       _autoRenewEnabled = membership.subscription?.autoRenewEnabled ?? false;
       _subscriptionExpires = membership.subscription?.expiresDate;
@@ -569,8 +553,8 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
     return false;
   }
 
-  /// 拉统一 VIP 状态（GET /me/vip）：会员是否生效、到期时间、¥1 体验是否可购。
-  /// 用它驱动「订阅」tab 的当前状态横幅与「礼包」tab 的体验卡可购态。
+  /// 拉统一 VIP 状态（GET /me/vip）：会员是否生效、到期时间。
+  /// 用它驱动「订阅」tab 的当前状态横幅。
   Future<void> _loadVipStatus() async {
     try {
       final vip = await widget.api.getVipStatus();
@@ -578,7 +562,6 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
       setState(() {
         _isVip = vip.isVip;
         _vipUntil = vip.vipUntil;
-        _vipTrialAvailable = vip.vipTrialAvailable;
       });
     } catch (_) {
       // 拉取失败不阻塞商城渲染；购买成功回调（_onIapEvent）会再刷新一次。
@@ -1060,27 +1043,6 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _showVipTrialUnavailable() {
-    return showCupertinoDialog<void>(
-      context: context,
-      builder: (context) => CupertinoAlertDialog(
-        title: const Text('月度 VIP 体验'),
-        content: Text(
-          _isVip
-              ? '会员有效期内不能购买体验，会员到期后可以购买。'
-              : '每个账号只能体验一次，你已经体验过了。',
-        ),
-        actions: [
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showToast(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -1239,7 +1201,6 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
         bottomSpace: subscriptionBottomSpace,
       ),
       _StoreSection.bundle => _BundleStoreView(
-        paymentsEnabled: _purchaseEnabled,
         ticketBalance: wallet.ticketBalance,
         onBuy: _handleBuyBundle,
         isBuying: (offer) => _buyingBundles.contains(offer.kind),
@@ -1289,66 +1250,6 @@ class _StorePageState extends State<StorePage> with WidgetsBindingObserver {
   }
 
   Future<void> _handleBuyBundle(_BundleOffer offer, _BundleTier? tier) async {
-    // 体验卡账号终身限购 1 次、会员期内不卖：按钮照常可点（与订阅 tab 一致），
-    // 不能买的账号在这里说明原因，不拉起 Apple 支付也不去微信。
-    if (offer.isVipTrial && !_vipTrialAvailable) {
-      await _showVipTrialUnavailable();
-      return;
-    }
-    if (offer.isVipTrial && _viaAndroidPayment) {
-      await _openPaymentPage(StorePaymentItem.vipTrial);
-      return;
-    }
-    if (offer.isVipTrial) {
-      // ¥1 体验 = Apple IAP 消耗型商品，到账后端记 30 天 VIP（账号限购一次）。
-      if (_subscribing) return;
-      const productId = IapProducts.vipTrial;
-      final priceLabel = _iap.priceLabel(productId);
-      if (!_iap.available || priceLabel == null) {
-        _showToast('内购暂不可用，请稍后再试');
-        return;
-      }
-      final confirmed = await showCupertinoDialog<bool>(
-        context: context,
-        builder: (context) {
-          return CupertinoAlertDialog(
-            title: const Text('月度 VIP 体验'),
-            content: Text('将支付 $priceLabel 获得 30 天会员权益（账号限购一次）。到期不自动续费。'),
-            actions: [
-              CupertinoDialogAction(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('取消'),
-              ),
-              CupertinoDialogAction(
-                isDefaultAction: true,
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('去支付'),
-              ),
-            ],
-          );
-        },
-      );
-      if (confirmed != true || !mounted) return;
-      setState(() => _subscribing = true);
-      try {
-        await _iap.buyConsumable(productId);
-      } on IapPurchaseUnavailable catch (e) {
-        if (!mounted) return;
-        setState(() => _subscribing = false);
-        // 服务端在扣款前判定不能买（另一渠道已体验过 / 会员期内）。
-        if (e.message == kIapTrialUsedMessage) {
-          await _showVipTrialUnavailable();
-        } else {
-          _showToast('发起支付失败：$e');
-        }
-      } catch (e) {
-        if (mounted) {
-          setState(() => _subscribing = false);
-          _showToast('发起支付失败：$e');
-        }
-      }
-      return;
-    }
     if (tier == null) {
       return;
     }

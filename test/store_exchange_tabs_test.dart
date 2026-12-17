@@ -21,7 +21,6 @@ class _Api extends CompanionApi {
         vip: VipStatus(
           isVip: false,
           vipUntil: null,
-          vipTrialAvailable: true,
           giftTicketBalance: 0,
           ticketBalance: 1000,
           pointBalance: 1000,

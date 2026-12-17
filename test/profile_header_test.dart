@@ -24,7 +24,6 @@ class _FakeProfileApi extends CompanionApi {
       vip: VipStatus(
         isVip: vip,
         vipUntil: null,
-        vipTrialAvailable: false,
         giftTicketBalance: 0,
         ticketBalance: 0,
         pointBalance: 0,

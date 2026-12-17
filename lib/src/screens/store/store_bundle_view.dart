@@ -2,7 +2,6 @@ part of 'package:companion_flutter/main.dart';
 
 class _BundleStoreView extends StatefulWidget {
   const _BundleStoreView({
-    required this.paymentsEnabled,
     required this.ticketBalance,
     required this.onBuy,
     required this.isBuying,
@@ -10,7 +9,6 @@ class _BundleStoreView extends StatefulWidget {
     required this.bottomSpace,
   });
 
-  final bool paymentsEnabled;
   final num ticketBalance;
   final void Function(_BundleOffer offer, _BundleTier? tier) onBuy;
   final bool Function(_BundleOffer offer) isBuying;
@@ -55,7 +53,6 @@ class _BundleStoreViewState extends State<_BundleStoreView> {
           onBuy: () => widget.onBuy(offer, tier),
           onInsufficientTickets: widget.onInsufficientTickets,
           busy: widget.isBuying(offer),
-          paymentsEnabled: widget.paymentsEnabled,
         );
       },
     );
@@ -64,7 +61,6 @@ class _BundleStoreViewState extends State<_BundleStoreView> {
 
 class _BundleCard extends StatelessWidget {
   const _BundleCard({
-    required this.paymentsEnabled,
     required this.offer,
     required this.selectedTier,
     required this.ticketBalance,
@@ -74,7 +70,6 @@ class _BundleCard extends StatelessWidget {
     required this.busy,
   });
 
-  final bool paymentsEnabled;
   final _BundleOffer offer;
   final _BundleTier? selectedTier;
   final num ticketBalance;
@@ -88,8 +83,7 @@ class _BundleCard extends StatelessWidget {
     final w = _W2b.resolve(context);
     final accent = offer.accent;
     final affordable =
-        offer.isVipTrial ||
-        (selectedTier != null && selectedTier!.ticketPrice <= ticketBalance);
+        selectedTier != null && selectedTier!.ticketPrice <= ticketBalance;
     return _GlassCard(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       radius: 22,
@@ -147,14 +141,8 @@ class _BundleCard extends StatelessWidget {
             offer: offer,
             tier: selectedTier,
             busy: busy,
-            // 钞票礼包的按钮始终可点；钞票不足在点击后弹「去充值」确认框，
-            // 而不是禁用。体验卡与订阅 tab 一致：只按付费开关决定能否点击，
-            // 限购（已体验过 / 会员期内）在点击后弹框说明。
-            onPressed: offer.isVipTrial && !paymentsEnabled
-                ? null
-                : affordable
-                ? onBuy
-                : onInsufficientTickets,
+            // 礼包按钮始终可点；钞票不足在点击后弹「去充值」确认框，而不是禁用。
+            onPressed: affordable ? onBuy : onInsufficientTickets,
           ),
         ],
       ),
@@ -254,17 +242,6 @@ class _BundleBuyButton extends StatelessWidget {
                     width: 18,
                     height: 18,
                     child: CupertinoActivityIndicator(color: Colors.white),
-                  )
-                : offer.isVipTrial
-                ? Text(
-                    '¥${offer.yuanPrice} 立即体验',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0,
-                      decoration: TextDecoration.none,
-                    ),
                   )
                 : Row(
                     mainAxisAlignment: MainAxisAlignment.center,

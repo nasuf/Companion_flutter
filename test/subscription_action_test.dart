@@ -197,7 +197,6 @@ void main() {
       vip: VipStatus(
         isVip: true,
         vipUntil: DateTime.utc(2027, 1, 1),
-        vipTrialAvailable: false,
         ticketBalance: 0,
         pointBalance: 0,
         giftTicketBalance: 0,

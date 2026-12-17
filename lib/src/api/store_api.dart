@@ -32,8 +32,8 @@ mixin _CompanionApiStore on _CompanionApiCore {
     return json['real_money_payments_enabled'] == true;
   }
 
-  /// 拉起 StoreKit 前的实时预检。带上 [productId] 时服务端还会检查 ¥1 体验
-  /// 的限购（已体验过或会员期内返回 409 `trial_already_used`）。
+  /// 拉起 StoreKit 前的实时预检：付费开关关闭时返回 403。[productId] 供服务端
+  /// 按商品做额外检查（旧版本的 ¥1 体验限购会返回 409 `trial_already_used`）。
   Future<void> authorizeRealMoneyPurchase({String? productId}) async {
     final json =
         await _request(

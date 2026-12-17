@@ -13,7 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 class _Api extends CompanionApi {
   _Api() : super(baseUrl: 'https://synthetic.test');
   bool enabled = false, fails = false, autoRenew = false;
-  bool trialAvailable = true;
   Completer<bool>? gate;
   int reads = 0;
   AndroidStoreSettings android = AndroidStoreSettings.closed;
@@ -106,7 +105,6 @@ class _Api extends CompanionApi {
         vip: VipStatus(
           isVip: autoRenew,
           vipUntil: null,
-          vipTrialAvailable: trialAvailable,
           giftTicketBalance: 0,
           ticketBalance: 1000,
           pointBalance: 1000,
@@ -367,7 +365,7 @@ void main() {
   testWidgets(
     'Android ignores the Apple flag: purchases follow only WeChat Pay',
     (t) async {
-      // Apple 内购开、微信支付关：安卓三个入口都不可点，文案保持原样；
+      // Apple 内购开、微信支付关：安卓两个付费入口都不可点，文案保持原样；
       // 激活码兑换不受影响。
       final api = _Api()..enabled = true;
       await _show(t, api);
@@ -382,22 +380,9 @@ void main() {
       await t.pumpAndSettle();
       expect(_button(t, '立即充值').onPressed, isNull);
 
-      await t.tap(find.text('礼包'));
-      await t.pumpAndSettle();
-      final trial = find.text('¥1 立即体验');
-      await t.scrollUntilVisible(
-        trial,
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(_button(t, '¥1 立即体验').onPressed, isNull);
-
-      // 微信支付打开后，安卓三个入口都可点（走服务号引导）。
+      // 微信支付打开后，安卓两个付费入口都可点（走服务号引导）。
       api.android = const AndroidStoreSettings(wechatPayEnabled: true);
       await t.pump(const Duration(seconds: 10));
-      await t.pumpAndSettle();
-      expect(_button(t, '¥1 立即体验').onPressed, isNotNull);
-      await t.tap(find.text('充值'));
       await t.pumpAndSettle();
       expect(_button(t, '立即充值').onPressed, isNotNull);
       await t.tap(find.text('订阅'));
@@ -481,7 +466,7 @@ void main() {
     },
   );
   testWidgets(
-    'cash VIP trial is disabled while internal bundle purchases stay clickable',
+    'bundle purchases stay clickable and no cash VIP trial is offered',
     (t) async {
       await _show(t, _Api(), bundle: true);
       await t.scrollUntilVisible(
@@ -490,22 +475,14 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(_button(t, '购买').onPressed, isNotNull);
-      final trial = find.textContaining('立即体验');
+      // 1 元月度 VIP 体验已下架：礼包列表滚到底也不应出现。
       await t.scrollUntilVisible(
-        trial,
+        find.text('补签卡'),
         200,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(
-        t
-            .widget<CupertinoButton>(
-              find
-                  .ancestor(of: trial, matching: find.byType(CupertinoButton))
-                  .first,
-            )
-            .onPressed,
-        isNull,
-      );
+      expect(find.textContaining('立即体验'), findsNothing);
+      expect(find.text('月度 VIP 体验'), findsNothing);
       expect(t.takeException(), isNull);
     },
   );
@@ -605,74 +582,6 @@ void main() {
     // 已绑定账号的引导框不重复说「绑定成功」。
     expect(find.textContaining('微信已绑定成功'), findsNothing);
     expect(api.meReads, 0);
-  });
-
-  testWidgets(
-    'VIP trial button follows only the payment flag, like plans',
-    (t) async {
-      // 已体验过：开关打开时按钮照常可点、文案不变，点击后才说明限购，
-      // 不拉起 Apple 支付。
-      final api = _Api()
-        ..enabled = true
-        ..trialAvailable = false;
-      await _show(t, api, bundle: true);
-      await t.pump();
-      final trial = find.textContaining('立即体验');
-      await t.scrollUntilVisible(
-        trial,
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.text('¥1 立即体验'), findsOneWidget);
-      expect(find.textContaining('暂不可购买'), findsNothing);
-      final button = find
-          .ancestor(of: trial, matching: find.byType(CupertinoButton))
-          .first;
-      expect(t.widget<CupertinoButton>(button).onPressed, isNotNull);
-      await t.tap(trial);
-      await t.pumpAndSettle();
-      expect(find.text('每个账号只能体验一次，你已经体验过了。'), findsOneWidget);
-      expect(find.textContaining('将支付'), findsNothing);
-      await t.tap(find.text('知道了'));
-      await t.pumpAndSettle();
-
-      // 开关关闭：与订阅 tab 一样只是不可点，文案保持不变。
-      api.enabled = false;
-      await t.pump(const Duration(seconds: 10));
-      await t.pumpAndSettle();
-      expect(find.text('¥1 立即体验'), findsOneWidget);
-      expect(t.widget<CupertinoButton>(button).onPressed, isNull);
-      expect(t.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
-
-  testWidgets('Android VIP trial opens the WeChat guide instead of IAP', (
-    t,
-  ) async {
-    final api = _Api()
-      ..android = const AndroidStoreSettings(wechatPayEnabled: true);
-    await _show(t, api, bundle: true, user: boundSession);
-    await t.pump();
-    final trial = find.textContaining('立即体验');
-    await t.scrollUntilVisible(
-      trial,
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
-    // Apple 内购关着，但安卓走服务号，体验按钮可以点。
-    final button = find
-        .ancestor(of: trial, matching: find.byType(CupertinoButton))
-        .first;
-    expect(t.widget<CupertinoButton>(button).onPressed, isNotNull);
-    await _openPaymentPage(t, trial);
-    expect(find.text('确认付款 ¥1'), findsOneWidget);
-    await _confirmPayment(t);
-    expect(find.text('前往微信服务号支付'), findsOneWidget);
-    expect(find.textContaining('月度 VIP 体验需要在微信服务号'), findsOneWidget);
-    expect(find.textContaining('内购暂不可用'), findsNothing);
-    await t.tap(find.text('取消'));
-    await t.pumpAndSettle();
   });
 
   testWidgets('iOS keeps Apple IAP and never reads the Android flags', (

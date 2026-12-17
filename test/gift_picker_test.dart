@@ -76,7 +76,7 @@ class _FakeGiftPickerApi extends CompanionApi {
 
   @override
   Future<StoreCatalogStatus> getStoreCatalog() async {
-    return const StoreCatalogStatus(isVip: false, vipTrialAvailable: true);
+    return const StoreCatalogStatus(isVip: false);
   }
 
   @override

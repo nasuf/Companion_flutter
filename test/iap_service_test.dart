@@ -53,7 +53,6 @@ WalletBalance _wallet() => const WalletBalance(
 VipStatus _vip() => const VipStatus(
       isVip: false,
       vipUntil: null,
-      vipTrialAvailable: true,
       giftTicketBalance: 0,
       ticketBalance: 90,
       pointBalance: 0,

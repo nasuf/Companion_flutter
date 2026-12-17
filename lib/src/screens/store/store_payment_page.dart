@@ -40,14 +40,6 @@ class StorePaymentItem {
         sku: 'ticket.$amount',
       );
 
-  static const vipTrial = StorePaymentItem(
-    title: '月度 VIP 体验',
-    priceFen: 100,
-    wechatWhat: '月度 VIP 体验',
-    sku: 'vip.trial',
-    detail: '30 天会员权益，每个账号限购一次',
-  );
-
   final String title;
   final int priceFen;
 
@@ -263,9 +255,7 @@ class _StorePaymentPageState extends State<StorePaymentPage> {
       }
     } on ApiException catch (error) {
       if (!mounted) return;
-      if (error.statusCode == 409 && error.message == 'trial_already_used') {
-        await _showMessage('月度 VIP 体验', '会员有效期内或已体验过的账号不能购买体验。');
-      } else if (error.statusCode == 403) {
+      if (error.statusCode == 403) {
         _showToast('付费购买暂未开放');
       } else if (error.statusCode == 429) {
         _showToast('操作太频繁，请稍后再试');

@@ -17,7 +17,9 @@ class IapProducts {
   static const vipQuarter = '$_prefix.vip.quarter';
   static const vipYear = '$_prefix.vip.year';
   static const vipYear3 = '$_prefix.vip.year3';
-  static const vipTrial = '$_prefix.vip.trial'; // ¥1 体验（消耗型 30 天）
+  /// ¥1 体验（消耗型 30 天）已下架：不再售卖、不查价格；保留 id 只为识别
+  /// 旧版本留下的未完成交易与历史会员记录。
+  static const vipTrial = '$_prefix.vip.trial';
 
   /// 订阅页套餐（_plans 顺序：连续包月/月卡/季卡/年卡/3年卡）→ product id。
   /// 连续包月已下架，只对仍有自动续订的账号展示（见 store_page
@@ -42,7 +44,6 @@ class IapProducts {
     vipQuarter,
     vipYear,
     vipYear3,
-    vipTrial,
     '$_prefix.ticket.10',
     '$_prefix.ticket.80',
     '$_prefix.ticket.180',

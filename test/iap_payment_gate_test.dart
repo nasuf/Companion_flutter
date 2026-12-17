@@ -68,7 +68,6 @@ Future<IapVerifyResponse> _verify({
   vip: VipStatus(
     isVip: true,
     vipUntil: null,
-    vipTrialAvailable: false,
     giftTicketBalance: 0,
     ticketBalance: 0,
     pointBalance: 0,

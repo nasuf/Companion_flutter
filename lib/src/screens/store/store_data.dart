@@ -49,14 +49,6 @@ const _bundleOffers = [
     accent: Color(0xFFE0A73C),
     tiers: _makeupBundleTiers,
   ),
-  _BundleOffer(
-    kind: _BundleKind.vip,
-    title: '月度 VIP 体验',
-    subtitle: '按月度会员权益发放，账号终身限购 1 次',
-    imageAsset: '$_storeBundlePath/vip.png',
-    accent: Color(0xFFFFB020),
-    yuanPrice: 1,
-  ),
 ];
 
 const _musicCouponProduct = _StoreProduct(

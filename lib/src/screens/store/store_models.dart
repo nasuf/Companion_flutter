@@ -39,7 +39,7 @@ enum _GiftSubcategory {
   final String label;
 }
 
-enum _BundleKind { music, game, makeup, vip }
+enum _BundleKind { music, game, makeup }
 
 enum _StoreCurrency { ticket, point }
 
@@ -65,7 +65,6 @@ class _BundleOffer {
     required this.accent,
     this.imageAsset,
     this.tiers = const [],
-    this.yuanPrice,
   });
 
   final _BundleKind kind;
@@ -74,9 +73,6 @@ class _BundleOffer {
   final Color accent;
   final String? imageAsset;
   final List<_BundleTier> tiers;
-  final int? yuanPrice;
-
-  bool get isVipTrial => kind == _BundleKind.vip;
 }
 
 class _StoreProduct {

@@ -78,19 +78,12 @@ class WalletLedgerItem {
 }
 
 class StoreCatalogStatus {
-  const StoreCatalogStatus({
-    required this.isVip,
-    required this.vipTrialAvailable,
-  });
+  const StoreCatalogStatus({required this.isVip});
 
   final bool isVip;
-  final bool vipTrialAvailable;
 
   factory StoreCatalogStatus.fromJson(Map<String, dynamic> json) {
-    return StoreCatalogStatus(
-      isVip: json['is_vip'] == true,
-      vipTrialAvailable: json['vip_trial_available'] != false,
-    );
+    return StoreCatalogStatus(isVip: json['is_vip'] == true);
   }
 }
 
@@ -152,7 +145,6 @@ class VipStatus {
   const VipStatus({
     required this.isVip,
     required this.vipUntil,
-    required this.vipTrialAvailable,
     required this.giftTicketBalance,
     required this.ticketBalance,
     required this.pointBalance,
@@ -161,7 +153,6 @@ class VipStatus {
 
   final bool isVip;
   final DateTime? vipUntil;
-  final bool vipTrialAvailable;
   final num giftTicketBalance;
   final num ticketBalance;
   final int pointBalance;
@@ -173,7 +164,6 @@ class VipStatus {
       vipUntil: json['vip_until'] == null
           ? null
           : DateTime.tryParse(json['vip_until'].toString()),
-      vipTrialAvailable: json['vip_trial_available'] == true,
       giftTicketBalance: (json['gift_ticket_balance'] as num?) ?? 0,
       ticketBalance: (json['ticket_balance'] as num?) ?? 0,
       pointBalance: (json['point_balance'] as num?)?.round() ?? 0,
