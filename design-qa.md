@@ -1,5 +1,8 @@
 # Agent creation visual QA
 
+> 历史 QA 记录（2026-07）。证据路径在本机 `/tmp` 下，已无法复现；现状以代码为准。
+> 2026-11 起登录页次要入口为：苹果登录（iOS 隐藏，其他平台提示“暂未开放”）、账号登录（用户名密码）、手机号登录；QQ 已移除。
+
 ## Source of visual truth
 
 - Figma file: `AI陪伴 伴生` (`9e38GEIBlFmgOdU51Cv5pf`)
